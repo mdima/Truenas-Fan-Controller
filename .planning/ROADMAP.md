@@ -12,7 +12,7 @@ Build a .NET 10 + Blazor Server fan control dashboard for a QNAP TS-469L running
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Hardware Foundation** - Hardware abstraction layer and path detection utility proven against live sysfs
+- [x] **Phase 1: Hardware Foundation** - Hardware abstraction layer and path detection utility proven against live sysfs (completed 2026-03-03)
 - [ ] **Phase 2: Services and Data Layer** - Fan control service, safety lifecycle, background monitoring service, and in-memory circular buffer
 - [ ] **Phase 3: Blazor Dashboard** - Single-page Blazor Server dashboard with SignalR real-time push, sparkline charts, and fan control UI
 - [ ] **Phase 4: Docker Deployment** - Docker packaging, compose configuration, and deployment documentation
@@ -28,7 +28,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   2. The .env.example file documents every required environment variable with sample values and descriptions
   3. The application configuration layer reads all hardware paths from environment variables at startup and fails fast with a clear error message if required paths are missing or unreadable
   4. A startup write-test verifies sysfs PWM write access and reports a human-readable error if sysfs is read-only (TrueNAS SCALE namespace issue)
-**Plans:** 1/2 plans executed
+**Plans:** 2/2 plans complete
 
 Plans:
 - [ ] 01-01-PLAN.md — .NET project scaffold, hardware abstraction layer (ISysfsReader, HardwareOptions), and startup validator with fail-fast diagnostics
@@ -94,7 +94,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Hardware Foundation | 1/2 | In Progress|  |
+| 1. Hardware Foundation | 2/2 | Complete   | 2026-03-03 |
 | 2. Services and Data Layer | 0/3 | Not started | - |
 | 3. Blazor Dashboard | 0/4 | Not started | - |
 | 4. Docker Deployment | 0/2 | Not started | - |
