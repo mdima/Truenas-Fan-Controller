@@ -1,0 +1,74 @@
+# NAS Fan Controller Dashboard
+
+## What This Is
+
+A lightweight, single-page web dashboard for monitoring system stats and manually controlling fan speed on a QNAP TS-469L NAS running TrueNAS SCALE. It runs as a Docker container in a homelab environment, providing real-time CPU temperature, CPU usage, fan RPM readings, and a PWM slider for manual fan control.
+
+## Core Value
+
+The fan speed can be reliably read and manually controlled from a web browser, preventing overheating while keeping noise levels manageable.
+
+## Requirements
+
+### Validated
+
+(None yet — ship to validate)
+
+### Active
+
+- [ ] Real-time CPU temperature display with color-coded thresholds (green < 50, orange < 70, red >= 70)
+- [ ] Real-time CPU usage percentage display
+- [ ] Current fan speed (RPM) display
+- [ ] Manual fan speed control via PWM slider (0-255) with debounced auto-apply
+- [ ] REST API for stats retrieval and fan control
+- [ ] Hardware path detection utility for initial setup
+- [ ] Configurable hardware paths via environment variables
+- [ ] Automatic fan mode restoration on container shutdown
+- [ ] Minimum fan speed floor (default PWM 30) to prevent fan from fully stopping
+- [ ] PWM value clamping and input validation server-side
+- [ ] Fan speed change logging with timestamps
+- [ ] Endpoint to restore automatic fan control on demand
+- [ ] Low fan speed warning in UI (< PWM 40)
+- [ ] Dark-themed, mobile-friendly responsive design
+- [ ] Docker container with privileged access for hwmon writes
+- [ ] Polling-based dashboard refresh every 2-3 seconds
+
+### Out of Scope
+
+- Historical data charting or database storage — keep it simple, real-time only
+- Multi-NAS support — single host only
+- User authentication — homelab-only, trusted network
+- SNMP or IPMI integration — direct hwmon/sysfs access is sufficient
+- Automatic fan curve / PID controller — manual control only for v1
+
+## Context
+
+- **Hardware:** QNAP TS-469L with 8GB RAM upgrade, running TrueNAS SCALE (Linux-based)
+- **Fan control mechanism:** Linux hwmon subsystem via `/sys/class/hwmon/` sysfs interface. PWM control requires setting `pwm1_enable` to `1` (manual mode). Value `2` restores automatic control.
+- **Temperature sources:** `/sys/class/thermal/thermal_zone*/temp` or `psutil.sensors_temperatures()`
+- **Fan sources:** `/sys/class/hwmon/hwmon*/fan*_input` or `psutil.sensors_fans()`
+- **PWM write:** `/sys/class/hwmon/hwmon*/pwm*` — requires privileged Docker container
+- **Deployment:** Docker container on the NAS itself, accessed from browser/phone on local network
+
+## Constraints
+
+- **Privileged mode:** Docker container must run privileged to write to sysfs for PWM control
+- **Hardware-specific paths:** hwmon paths vary by system — must be configurable via `.env` file, detected via utility script
+- **Python backend:** FastAPI + uvicorn + psutil — lightweight and well-suited
+- **Single page frontend:** HTML/CSS/JS, no heavy framework — keeps the container small
+- **Port:** Expose on 8080
+- **Safety:** Minimum PWM floor to prevent fan stall, auto-restore on shutdown
+
+## Key Decisions
+
+| Decision | Rationale | Outcome |
+|----------|-----------|---------|
+| FastAPI for backend | Lightweight, async, good for simple REST APIs | — Pending |
+| Plain HTML/CSS/JS frontend | No build step, tiny container size, sufficient for single-page dashboard | — Pending |
+| Debounced auto-apply slider | Fluid UX, avoids extra click; 500ms debounce prevents rapid writes | — Pending |
+| Auto-restore fan control on shutdown | Safety — if container crashes or stops, fan returns to automatic mode | — Pending |
+| Privileged Docker container | Required for sysfs write access to hwmon PWM files | — Pending |
+| Configurable paths via .env | hwmon paths differ per system; detection utility + env vars solves this | — Pending |
+
+---
+*Last updated: 2026-03-03 after initialization*
