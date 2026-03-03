@@ -1,0 +1,66 @@
+# Project State
+
+## Project Reference
+
+See: .planning/PROJECT.md (updated 2026-03-03)
+
+**Core value:** Fan speed can be reliably read and manually controlled from a web browser, preventing overheating while keeping noise manageable.
+**Current focus:** Phase 1 - Hardware Foundation
+
+## Current Position
+
+Phase: 1 of 4 (Hardware Foundation)
+Plan: 0 of 3 in current phase
+Status: Ready to plan
+Last activity: 2026-03-03 — Roadmap revised: removed API layer, added Services and Data Layer phase, charts and restore button moved to Blazor Dashboard phase. All 28 requirements mapped.
+
+Progress: [░░░░░░░░░░] 0%
+
+## Performance Metrics
+
+**Velocity:**
+- Total plans completed: 0
+- Average duration: -
+- Total execution time: 0 hours
+
+**By Phase:**
+
+| Phase | Plans | Total | Avg/Plan |
+|-------|-------|-------|----------|
+| - | - | - | - |
+
+**Recent Trend:**
+- Last 5 plans: -
+- Trend: -
+
+*Updated after each plan completion*
+
+## Accumulated Context
+
+### Decisions
+
+Decisions are logged in PROJECT.md Key Decisions table.
+Recent decisions affecting current work:
+
+- Stack: .NET 10 + Blazor Server (ASP.NET Core backend, SignalR for real-time push, no Python/FastAPI)
+- No REST API: Blazor components call injected services directly via DI — no API controllers
+- In-memory charts: circular buffer (~100 data points, 5 min at 3s intervals) — no persistence
+- Charts (sparklines for temp, CPU, fan RPM) are in Phase 3 (Blazor Dashboard), buffer in Phase 2 (Services and Data Layer)
+- SAFE-03 "restore auto" is a UI button in the Blazor dashboard calling the fan service via DI, not an API endpoint
+- Deployment: Docker container, privileged mode required for sysfs writes, port 8080
+
+### Pending Todos
+
+None yet.
+
+### Blockers/Concerns
+
+- Phase 1: it87 kernel module availability on TrueNAS SCALE Electric Eel (24.10) is unconfirmed — module loading approach confirmed on Dragonfish may not work on Electric Eel. Must test on actual hardware before or during Phase 1 implementation.
+- Phase 1: QNAP TS-469L may expose hwmon via qnap-mcu-hwmon or qnap-ec driver rather than it87 depending on kernel version. Detection utility must handle multiple chip names.
+- Phase 4: TrueNAS SCALE "Host Network Namespace" setting name and location may differ between UI versions — verify on target system before writing documentation.
+
+## Session Continuity
+
+Last session: 2026-03-03
+Stopped at: Roadmap revised (API layer removed, Services and Data Layer phase added, charts consolidated into Dashboard phase). Ready to plan Phase 1.
+Resume file: None
