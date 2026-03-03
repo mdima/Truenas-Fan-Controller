@@ -28,12 +28,11 @@ Decimal phases appear between their surrounding integers in numeric order.
   2. The .env.example file documents every required environment variable with sample values and descriptions
   3. The application configuration layer reads all hardware paths from environment variables at startup and fails fast with a clear error message if required paths are missing or unreadable
   4. A startup write-test verifies sysfs PWM write access and reports a human-readable error if sysfs is read-only (TrueNAS SCALE namespace issue)
-**Plans**: TBD
+**Plans:** 2 plans
 
 Plans:
-- [ ] 01-01: Hardware service layer (sysfs reads for temp, RPM, CPU usage via direct file I/O)
-- [ ] 01-02: Fan control service (sysfs PWM writes, pwm1_enable existence check, floor/ceiling clamping)
-- [ ] 01-03: Configuration module (env-var loading via IConfiguration, .env.example, detection utility)
+- [ ] 01-01-PLAN.md — .NET project scaffold, hardware abstraction layer (ISysfsReader, HardwareOptions), and startup validator with fail-fast diagnostics
+- [ ] 01-02-PLAN.md — Hardware detection utility (--detect subcommand) and .env.example documentation
 
 ### Phase 2: Services and Data Layer
 **Goal**: All application services are registered and functional — fan control with validation, safety lifecycle hooks, a background monitoring service sampling hardware every 2-3 seconds, and an in-memory circular buffer holding the last 5 minutes of readings. Blazor components can call these services directly via DI with no API controllers in the loop.
@@ -95,7 +94,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Hardware Foundation | 0/3 | Not started | - |
+| 1. Hardware Foundation | 0/2 | Planning complete | - |
 | 2. Services and Data Layer | 0/3 | Not started | - |
 | 3. Blazor Dashboard | 0/4 | Not started | - |
 | 4. Docker Deployment | 0/2 | Not started | - |
