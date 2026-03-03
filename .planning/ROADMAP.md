@@ -28,7 +28,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   2. The .env.example file documents every required environment variable with sample values and descriptions
   3. The application configuration layer reads all hardware paths from environment variables at startup and fails fast with a clear error message if required paths are missing or unreadable
   4. A startup write-test verifies sysfs PWM write access and reports a human-readable error if sysfs is read-only (TrueNAS SCALE namespace issue)
-**Plans:** 2 plans
+**Plans:** 1/2 plans executed
 
 Plans:
 - [ ] 01-01-PLAN.md — .NET project scaffold, hardware abstraction layer (ISysfsReader, HardwareOptions), and startup validator with fail-fast diagnostics
@@ -94,7 +94,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Hardware Foundation | 0/2 | Planning complete | - |
+| 1. Hardware Foundation | 1/2 | In Progress|  |
 | 2. Services and Data Layer | 0/3 | Not started | - |
 | 3. Blazor Dashboard | 0/4 | Not started | - |
 | 4. Docker Deployment | 0/2 | Not started | - |

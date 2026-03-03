@@ -33,7 +33,7 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Setup & Configuration
 
-- [ ] **CFG-01**: Hardware paths (temp, fan input, PWM, PWM enable) are configurable via environment variables
+- [x] **CFG-01**: Hardware paths (temp, fan input, PWM, PWM enable) are configurable via environment variables
 - [ ] **CFG-02**: A hardware detection utility scans /sys/class/hwmon/ and prints available paths for temperature, fan input, and PWM control
 - [ ] **CFG-03**: An .env.example file documents all required environment variables with sample values
 
@@ -104,7 +104,7 @@ Deferred to future release. Tracked but not in current roadmap.
 | SAFE-02 | Phase 2 | Pending |
 | SAFE-03 | Phase 3 | Pending |
 | SAFE-04 | Phase 2 | Pending |
-| CFG-01 | Phase 1 | Pending |
+| CFG-01 | Phase 1 | Complete |
 | CFG-02 | Phase 1 | Pending |
 | CFG-03 | Phase 1 | Pending |
 | UI-01 | Phase 3 | Pending |

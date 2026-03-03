@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: planning
-stopped_at: Phase 1 context gathered
-last_updated: "2026-03-03T16:53:54.890Z"
+stopped_at: Completed 01-hardware-foundation-01-01-PLAN.md
+last_updated: "2026-03-03T17:17:16.854Z"
 last_activity: "2026-03-03 — Roadmap revised: removed API layer, added Services and Data Layer phase, charts and restore button moved to Blazor Dashboard phase. All 28 requirements mapped."
 progress:
   total_phases: 4
   completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
+  total_plans: 2
+  completed_plans: 1
   percent: 0
 ---
 
@@ -50,6 +50,7 @@ Progress: [░░░░░░░░░░] 0%
 - Trend: -
 
 *Updated after each plan completion*
+| Phase 01-hardware-foundation P01 | 3 | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -64,6 +65,8 @@ Recent decisions affecting current work:
 - Charts (sparklines for temp, CPU, fan RPM) are in Phase 3 (Blazor Dashboard), buffer in Phase 2 (Services and Data Layer)
 - SAFE-03 "restore auto" is a UI button in the Blazor dashboard calling the fan service via DI, not an API endpoint
 - Deployment: Docker container, privileged mode required for sysfs writes, port 8080
+- [Phase 01-hardware-foundation]: blazorserver template does not accept -f net10.0; scaffolded with net7.0 then manually patched TargetFramework in csproj
+- [Phase 01-hardware-foundation]: PwmEnablePath is nullable string with no [Required]; missing at runtime logs warning and continues per locked decision
 
 ### Pending Todos
 
@@ -77,6 +80,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-03T16:53:54.880Z
-Stopped at: Phase 1 context gathered
-Resume file: .planning/phases/01-hardware-foundation/01-CONTEXT.md
+Last session: 2026-03-03T17:17:16.849Z
+Stopped at: Completed 01-hardware-foundation-01-01-PLAN.md
+Resume file: None
