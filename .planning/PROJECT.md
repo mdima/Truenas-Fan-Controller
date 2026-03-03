@@ -31,7 +31,7 @@ The fan speed can be reliably read and manually controlled from a web browser, p
 - [ ] Low fan speed warning in UI (< PWM 40)
 - [ ] Dark-themed, mobile-friendly responsive design
 - [ ] Docker container with privileged access for hwmon writes
-- [ ] Polling-based dashboard refresh every 2-3 seconds
+- [ ] Real-time dashboard updates via SignalR push every 2-3 seconds
 
 ### Out of Scope
 
@@ -45,17 +45,16 @@ The fan speed can be reliably read and manually controlled from a web browser, p
 
 - **Hardware:** QNAP TS-469L with 8GB RAM upgrade, running TrueNAS SCALE (Linux-based)
 - **Fan control mechanism:** Linux hwmon subsystem via `/sys/class/hwmon/` sysfs interface. PWM control requires setting `pwm1_enable` to `1` (manual mode). Value `2` restores automatic control.
-- **Temperature sources:** `/sys/class/thermal/thermal_zone*/temp` or `psutil.sensors_temperatures()`
-- **Fan sources:** `/sys/class/hwmon/hwmon*/fan*_input` or `psutil.sensors_fans()`
+- **Temperature sources:** `/sys/class/thermal/thermal_zone*/temp` via direct sysfs file reads
+- **Fan sources:** `/sys/class/hwmon/hwmon*/fan*_input` via direct sysfs file reads
 - **PWM write:** `/sys/class/hwmon/hwmon*/pwm*` — requires privileged Docker container
 - **Deployment:** Docker container on the NAS itself, accessed from browser/phone on local network
 
 ## Constraints
 
 - **Privileged mode:** Docker container must run privileged to write to sysfs for PWM control
-- **Hardware-specific paths:** hwmon paths vary by system — must be configurable via `.env` file, detected via utility script
-- **Python backend:** FastAPI + uvicorn + psutil — lightweight and well-suited
-- **Single page frontend:** HTML/CSS/JS, no heavy framework — keeps the container small
+- **Hardware-specific paths:** hwmon paths vary by system — must be configurable via environment variables, detected via utility script
+- **Tech stack:** .NET 10 + Blazor Server (ASP.NET Core backend, SignalR for real-time push)
 - **Port:** Expose on 8080
 - **Safety:** Minimum PWM floor to prevent fan stall, auto-restore on shutdown
 
@@ -63,12 +62,13 @@ The fan speed can be reliably read and manually controlled from a web browser, p
 
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
-| FastAPI for backend | Lightweight, async, good for simple REST APIs | — Pending |
-| Plain HTML/CSS/JS frontend | No build step, tiny container size, sufficient for single-page dashboard | — Pending |
+| .NET 10 + Blazor Server | Full-stack C#, SignalR gives real-time push for free (no polling), single project | — Pending |
+| Blazor Server (not WASM) | Lightweight client, server-side rendering, real-time SignalR updates, perfect for local dashboard | — Pending |
 | Debounced auto-apply slider | Fluid UX, avoids extra click; 500ms debounce prevents rapid writes | — Pending |
 | Auto-restore fan control on shutdown | Safety — if container crashes or stops, fan returns to automatic mode | — Pending |
 | Privileged Docker container | Required for sysfs write access to hwmon PWM files | — Pending |
-| Configurable paths via .env | hwmon paths differ per system; detection utility + env vars solves this | — Pending |
+| Configurable paths via env vars | hwmon paths differ per system; detection utility + config solves this | — Pending |
+| SignalR push instead of polling | Blazor Server already uses SignalR; push stats every 2-3s server-side, no client polling needed | — Pending |
 
 ---
-*Last updated: 2026-03-03 after initialization*
+*Last updated: 2026-03-03 after stack change to .NET 10 + Blazor Server*
