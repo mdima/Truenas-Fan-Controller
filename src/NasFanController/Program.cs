@@ -19,6 +19,10 @@ builder.Services.AddOptions<HardwareOptions>()
 // Hardware I/O abstraction — registered as singleton since file I/O is stateless.
 builder.Services.AddSingleton<ISysfsReader, SysfsReader>();
 
+// Startup validator — probes all configured sysfs paths and stops the app if any required path
+// is missing or unreadable. Must be registered after ISysfsReader and HardwareOptions.
+builder.Services.AddHostedService<HardwareStartupValidator>();
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
