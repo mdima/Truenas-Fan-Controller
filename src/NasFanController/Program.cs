@@ -1,6 +1,16 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using NasFanController.Detection;
 using NasFanController.Hardware;
+
+// --detect subcommand: run hardware detection and exit without starting the web host.
+// This must be checked before WebApplication.CreateBuilder so that Kestrel, DI, and
+// HardwareStartupValidator never run — detection works without any configuration set.
+if (args.Contains("--detect"))
+{
+    HwmonDetector.RunDetect();
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
