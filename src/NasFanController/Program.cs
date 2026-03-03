@@ -1,0 +1,40 @@
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using NasFanController.Hardware;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Add services to the container.
+builder.Services.AddRazorPages();
+builder.Services.AddServerSideBlazor();
+
+// Hardware configuration — binds Hardware__* environment variables via IOptions<HardwareOptions>.
+// ValidateDataAnnotations enforces [Required] attributes.
+// ValidateOnStart ensures missing required paths cause startup failure before Kestrel accepts requests.
+builder.Services.AddOptions<HardwareOptions>()
+    .Bind(builder.Configuration.GetSection(HardwareOptions.Section))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+// Hardware I/O abstraction — registered as singleton since file I/O is stateless.
+builder.Services.AddSingleton<ISysfsReader, SysfsReader>();
+
+var app = builder.Build();
+
+// Configure the HTTP request pipeline.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler("/Error");
+    app.UseHsts();
+}
+
+app.UseHttpsRedirection();
+
+app.UseStaticFiles();
+
+app.UseRouting();
+
+app.MapBlazorHub();
+app.MapFallbackToPage("/_Host");
+
+app.Run();
