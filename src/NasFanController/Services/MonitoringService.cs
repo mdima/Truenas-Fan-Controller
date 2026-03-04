@@ -15,6 +15,7 @@ public class MonitoringService : BackgroundService
     private readonly ISysfsReader _sysfs;
     private readonly HardwareOptions _hw;
     private readonly CircularBuffer<SystemReading> _buffer;
+    private readonly DashboardNotificationService _notification;
     private readonly ILogger<MonitoringService> _logger;
 
     // CPU delta state — stored across sample cycles
@@ -25,12 +26,14 @@ public class MonitoringService : BackgroundService
         ISysfsReader sysfs,
         IOptions<HardwareOptions> options,
         CircularBuffer<SystemReading> buffer,
+        DashboardNotificationService notification,
         ILogger<MonitoringService> logger)
     {
-        _sysfs  = sysfs;
-        _hw     = options.Value;
-        _buffer = buffer;
-        _logger = logger;
+        _sysfs        = sysfs;
+        _hw           = options.Value;
+        _buffer       = buffer;
+        _notification = notification;
+        _logger       = logger;
     }
 
     /// <inheritdoc />
@@ -86,6 +89,7 @@ public class MonitoringService : BackgroundService
                 PwmValue:        pwmValue);
 
             _buffer.Add(reading);
+            _notification.NotifyReading(reading);
 
             _logger.LogDebug("Sample: temp={Temp}°C cpu={Cpu}% fan={Fan}rpm pwm={Pwm}",
                 tempCelsius, cpuUsage, fanRpm, pwmValue);

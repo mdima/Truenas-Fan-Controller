@@ -19,9 +19,10 @@ internal sealed class TestableMonitoringService : MonitoringService
         ISysfsReader sysfs,
         IOptions<HardwareOptions> options,
         CircularBuffer<SystemReading> buffer,
+        DashboardNotificationService notification,
         ILogger<MonitoringService> logger,
         double cpuUsageToReturn = 25.0)
-        : base(sysfs, options, buffer, logger)
+        : base(sysfs, options, buffer, notification, logger)
     {
         _cpuUsageToReturn = cpuUsageToReturn;
     }
@@ -36,6 +37,7 @@ public class MonitoringServiceTests
     private readonly ILogger<MonitoringService> _logger;
     private readonly IOptions<HardwareOptions> _options;
     private readonly CircularBuffer<SystemReading> _buffer;
+    private readonly DashboardNotificationService _notification;
 
     private const string TempPath = "/test/temp1_input";
     private const string FanPath  = "/test/fan1_input";
@@ -51,7 +53,8 @@ public class MonitoringServiceTests
             FanInputPath  = FanPath,
             PwmPath       = PwmPath
         });
-        _buffer = new CircularBuffer<SystemReading>(100);
+        _buffer       = new CircularBuffer<SystemReading>(100);
+        _notification = new DashboardNotificationService();
 
         // Default sysfs responses
         _sysfs.ReadAsync(TempPath, Arg.Any<CancellationToken>()).Returns("45000\n");
@@ -60,7 +63,7 @@ public class MonitoringServiceTests
     }
 
     private TestableMonitoringService CreateService(double cpuUsage = 25.0)
-        => new(_sysfs, _options, _buffer, _logger, cpuUsage);
+        => new(_sysfs, _options, _buffer, _notification, _logger, cpuUsage);
 
     // -----------------------------------------------------------------------
     // Happy-path sampling

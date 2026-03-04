@@ -108,6 +108,11 @@ builder.Services.AddSingleton<CircularBuffer<SystemReading>>(
     _ => new CircularBuffer<SystemReading>(capacity: 100));
 builder.Services.AddSingleton<IFanControlService, FanControlService>();
 builder.Services.AddHostedService<SafetyLifecycleService>();    // hooks ApplicationStarted/Stopping
+
+// Phase 3 — Blazor Dashboard
+// DashboardNotificationService must be registered before MonitoringService (which depends on it).
+builder.Services.AddSingleton<DashboardNotificationService>();
+
 builder.Services.AddHostedService<MonitoringService>();          // polling loop — starts after all IHostedService.StartAsync complete
 
 var app = builder.Build();

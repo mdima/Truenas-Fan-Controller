@@ -62,4 +62,34 @@ public sealed class FanControlService : IFanControlService
         string raw = await _sysfs.ReadAsync(_hw.PwmPath, ct);
         return int.Parse(raw.Trim());
     }
+
+    /// <inheritdoc/>
+    public async Task RestoreAutoAsync(CancellationToken ct = default)
+    {
+        if (_hw.PwmEnablePath is null)
+            throw new InvalidOperationException("PwmEnablePath is not configured");
+
+        await _sysfs.WriteAsync(_hw.PwmEnablePath, "2", ct);
+        _logger.LogInformation("Fan control restored to automatic mode");
+    }
+
+    /// <inheritdoc/>
+    public async Task SetManualAsync(CancellationToken ct = default)
+    {
+        if (_hw.PwmEnablePath is null)
+            throw new InvalidOperationException("PwmEnablePath is not configured");
+
+        await _sysfs.WriteAsync(_hw.PwmEnablePath, "1", ct);
+        _logger.LogInformation("Fan control set to manual mode");
+    }
+
+    /// <inheritdoc/>
+    public async Task<int> GetPwmEnableAsync(CancellationToken ct = default)
+    {
+        if (_hw.PwmEnablePath is null)
+            throw new InvalidOperationException("PwmEnablePath is not configured");
+
+        string raw = await _sysfs.ReadAsync(_hw.PwmEnablePath, ct);
+        return int.Parse(raw.Trim());
+    }
 }
