@@ -1,0 +1,21 @@
+services:
+  nasfancontroller:
+    container_name: nasfancontroller
+    image: nasfancontroller
+    build:
+      context: .
+      dockerfile: src/NasFanController/Dockerfile
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    volumes:
+      - ~/.ssh/truenas_key:/app/ssh/key:ro
+    user: root
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

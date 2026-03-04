@@ -1,0 +1,14 @@
+services:
+  nasfancontroller:
+    image: nasfancontroller
+    build:
+      context: .
+      dockerfile: src/NasFanController/Dockerfile
+      args:
+        - configuration=Debug
+    ports:
+      - "8080:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+    volumes:
+      - ~/.vsdbg:/remote_debugger:rw
