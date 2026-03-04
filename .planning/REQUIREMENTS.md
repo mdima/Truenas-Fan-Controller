@@ -19,17 +19,17 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Fan Control
 
-- [ ] **FAN-01**: User can set fan speed via a PWM slider (range 0-255) with debounced auto-apply (~500ms)
-- [ ] **FAN-02**: Server enforces a minimum fan speed floor (default PWM 30) — values below the floor are clamped
+- [x] **FAN-01**: User can set fan speed via a PWM slider (range 0-255) with debounced auto-apply (~500ms)
+- [x] **FAN-02**: Server enforces a minimum fan speed floor (default PWM 30) — values below the floor are clamped
 - [ ] **FAN-03**: UI displays a warning banner when fan speed is set below PWM 40
-- [ ] **FAN-04**: Server rejects PWM values outside 0-255 range with a validation error
+- [x] **FAN-04**: Server rejects PWM values outside 0-255 range with a validation error
 
 ### Safety
 
-- [ ] **SAFE-01**: On container startup, fan control is set to manual mode (pwm1_enable=1)
-- [ ] **SAFE-02**: On container shutdown (SIGTERM), fan control is automatically restored to automatic mode (pwm1_enable=2)
+- [x] **SAFE-01**: On container startup, fan control is set to manual mode (pwm1_enable=1)
+- [x] **SAFE-02**: On container shutdown (SIGTERM), fan control is automatically restored to automatic mode (pwm1_enable=2)
 - [ ] **SAFE-03**: User can restore automatic fan control on demand via a button in the dashboard UI
-- [ ] **SAFE-04**: Every fan speed change is logged server-side with a timestamp to stdout
+- [x] **SAFE-04**: Every fan speed change is logged server-side with a timestamp to stdout
 
 ### Setup & Configuration
 
@@ -96,14 +96,14 @@ Deferred to future release. Tracked but not in current roadmap.
 | MON-05 | Phase 3 | Pending |
 | MON-06 | Phase 3 | Pending |
 | MON-07 | Phase 3 | Pending |
-| FAN-01 | Phase 2 | Pending |
-| FAN-02 | Phase 2 | Pending |
+| FAN-01 | Phase 2 | Complete |
+| FAN-02 | Phase 2 | Complete |
 | FAN-03 | Phase 3 | Pending |
-| FAN-04 | Phase 2 | Pending |
-| SAFE-01 | Phase 2 | Pending |
-| SAFE-02 | Phase 2 | Pending |
+| FAN-04 | Phase 2 | Complete |
+| SAFE-01 | Phase 2 | Complete |
+| SAFE-02 | Phase 2 | Complete |
 | SAFE-03 | Phase 3 | Pending |
-| SAFE-04 | Phase 2 | Pending |
+| SAFE-04 | Phase 2 | Complete |
 | CFG-01 | Phase 1 | Complete |
 | CFG-02 | Phase 1 | Complete |
 | CFG-03 | Phase 1 | Complete |

@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: planning
-stopped_at: Completed 02-services-and-data-layer 02-01-PLAN.md
-last_updated: "2026-03-04T11:32:31.190Z"
+stopped_at: Completed 02-services-and-data-layer 02-02-PLAN.md
+last_updated: "2026-03-04T11:37:38.843Z"
 last_activity: "2026-03-03 — Roadmap revised: removed API layer, added Services and Data Layer phase, charts and restore button moved to Blazor Dashboard phase. All 28 requirements mapped."
 progress:
   total_phases: 4
   completed_phases: 1
   total_plans: 5
-  completed_plans: 3
+  completed_plans: 4
   percent: 0
 ---
 
@@ -53,6 +53,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 01-hardware-foundation P01 | 3 | 2 tasks | 6 files |
 | Phase 01-hardware-foundation P02 | 2 | 2 tasks | 3 files |
 | Phase 02-services-and-data-layer P01 | 3 | 2 tasks | 5 files |
+| Phase 02-services-and-data-layer P02 | 2 | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -73,6 +74,10 @@ Recent decisions affecting current work:
 - [Phase 01-hardware-foundation]: PWM file matching: glob pwm? then filter \!Contains('_') to exclude pwm1_enable/pwm1_freq from PWM control list
 - [Phase 02-services-and-data-layer]: CircularBuffer uses simple lock (not ReaderWriterLockSlim) — sufficient for 100 slots at 3s intervals
 - [Phase 02-services-and-data-layer]: xunit template accepted --framework net10.0 flag (unlike blazorserver in Phase 1 which required manual patching)
+- [Phase 02-services-and-data-layer]: PWM floor=30 and ceiling=255 are hardcoded constants (PwmFloor/PwmCeiling) — not configurable per locked decision
+- [Phase 02-services-and-data-layer]: SafetyLifecycleService uses IHostedService not BackgroundService — no loop, lifecycle callbacks only
+- [Phase 02-services-and-data-layer]: .GetAwaiter().GetResult() used in Register() callbacks — async lambda in Register is async void (dangerous)
+- [Phase 02-services-and-data-layer]: Shutdown write failure is best-effort: log LogError but never rethrow from ApplicationStopping handler
 
 ### Pending Todos
 
@@ -86,6 +91,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-04T11:32:31.185Z
-Stopped at: Completed 02-services-and-data-layer 02-01-PLAN.md
+Last session: 2026-03-04T11:37:30.951Z
+Stopped at: Completed 02-services-and-data-layer 02-02-PLAN.md
 Resume file: None
