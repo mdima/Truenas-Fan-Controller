@@ -33,9 +33,9 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### SSH Connectivity
 
-- [ ] **SSH-01**: Application connects to the TrueNAS host via SSH using a private key (configurable host, port, username, key path via environment variables)
-- [ ] **SSH-02**: All sysfs reads and writes (temperature, fan RPM, PWM, pwm_enable) are performed on the remote TrueNAS host over SSH
-- [ ] **SSH-03**: SSH connection is persistent with automatic reconnection on transient failures
+- [x] **SSH-01**: Application connects to the TrueNAS host via SSH using a private key (configurable host, port, username, key path via environment variables)
+- [x] **SSH-02**: All sysfs reads and writes (temperature, fan RPM, PWM, pwm_enable) are performed on the remote TrueNAS host over SSH
+- [x] **SSH-03**: SSH connection is persistent with automatic reconnection on transient failures
 
 ### Setup & Configuration
 
@@ -122,9 +122,9 @@ Deferred to future release. Tracked but not in current roadmap.
 | DEP-01 | Phase 4 | Pending |
 | DEP-02 | Phase 4 | Pending |
 | DEP-03 | Phase 4 | Pending |
-| SSH-01 | Phase 2.1 | Pending |
-| SSH-02 | Phase 2.1 | Pending |
-| SSH-03 | Phase 2.1 | Pending |
+| SSH-01 | Phase 2.1 | Complete |
+| SSH-02 | Phase 2.1 | Complete |
+| SSH-03 | Phase 2.1 | Complete |
 | DEP-04 | Phase 4 | Pending |
 
 **Coverage:**
