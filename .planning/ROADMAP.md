@@ -63,7 +63,7 @@ Plans:
   3. The startup validator verifies SSH connectivity and remote sysfs access, failing fast with actionable errors if SSH connection fails
   4. MonitoringService reads CPU temperature, fan RPM, PWM, and CPU usage (/proc/stat) from the remote host via SSH
   5. The SSH connection is persistent (not reconnecting every 3 seconds) and recovers gracefully from transient disconnections
-**Plans:** 1/2 plans executed
+**Plans:** 2/2 plans complete
 
 Plans:
 - [ ] 02.1-01-PLAN.md — SSH.NET package, SshOptions, ISshConnectionManager, SshConnectionManager (persistent + reconnect), SshSysfsReader

@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: planning
-stopped_at: Completed 02.1-ssh-hardware-layer 02.1-01-PLAN.md
-last_updated: "2026-03-04T14:33:55.400Z"
+stopped_at: Completed 02.1-ssh-hardware-layer 02.1-02-PLAN.md
+last_updated: "2026-03-04T14:44:20.939Z"
 last_activity: "2026-03-03 — Roadmap revised: removed API layer, added Services and Data Layer phase, charts and restore button moved to Blazor Dashboard phase. All 28 requirements mapped."
 progress:
   total_phases: 5
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 7
-  completed_plans: 6
+  completed_plans: 7
   percent: 0
 ---
 
@@ -56,6 +56,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 02-services-and-data-layer P02 | 2 | 2 tasks | 6 files |
 | Phase 02-services-and-data-layer P03 | 3 | 2 tasks | 4 files |
 | Phase 02.1-ssh-hardware-layer P01 | 4 | 2 tasks | 10 files |
+| Phase 02.1-ssh-hardware-layer P02 | 6 | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -87,6 +88,9 @@ Recent decisions affecting current work:
 - [Phase 02.1-ssh-hardware-layer]: SSH.NET 2025.0.0 installed (2025.1.0 does not exist on NuGet)
 - [Phase 02.1-ssh-hardware-layer]: ISshClientAdapter extracted as thin interface over SshClient to enable unit testing without a real SSH connection
 - [Phase 02.1-ssh-hardware-layer]: SshConnectionManager.ComputeBackoffDelays() is public static to allow direct unit test verification of backoff sequence
+- [Phase 02.1-ssh-hardware-layer]: HwmonDetector stays static class — signature changed to RunDetect(ISshConnectionManager ssh)
+- [Phase 02.1-ssh-hardware-layer]: HardwareStartupValidator SSH check is first — fail-fast before any sysfs probing
+- [Phase 02.1-ssh-hardware-layer]: Program.cs --detect validates SSH env vars present before attempting connection; actionable error messages for all failure modes
 
 ### Roadmap Evolution
 
@@ -104,6 +108,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-04T14:33:55.394Z
-Stopped at: Completed 02.1-ssh-hardware-layer 02.1-01-PLAN.md
+Last session: 2026-03-04T14:44:20.934Z
+Stopped at: Completed 02.1-ssh-hardware-layer 02.1-02-PLAN.md
 Resume file: None
