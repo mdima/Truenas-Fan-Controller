@@ -45,7 +45,7 @@ Plans:
   4. The circular buffer holds approximately 100 data points (5 minutes at 3-second intervals) and discards the oldest entry when full
   5. Calling the fan control service with a PWM value below 30 writes 30 (floor enforced), and a value above 255 is rejected with a validation error
   6. Every fan speed change is recorded to stdout with a timestamp in the application log
-**Plans:** 3 plans
+**Plans:** 1/3 plans executed
 
 Plans:
 - [ ] 02-01-PLAN.md — Test infrastructure, SystemReading record, and CircularBuffer with TDD tests
@@ -95,6 +95,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Hardware Foundation | 2/2 | Complete   | 2026-03-03 |
-| 2. Services and Data Layer | 0/3 | Not started | - |
+| 2. Services and Data Layer | 1/3 | In Progress|  |
 | 3. Blazor Dashboard | 0/4 | Not started | - |
 | 4. Docker Deployment | 0/2 | Not started | - |
