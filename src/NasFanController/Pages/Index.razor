@@ -1,7 +1,106 @@
 @page "/"
+@implements IDisposable
+@using System.Linq
+@using System.Globalization
+@using NasFanController.Helpers
 
 <PageTitle>NAS Fan Controller</PageTitle>
 
-<h1>NAS Fan Controller</h1>
+<div class="stats-grid">
+    <!-- Card 1: CPU Temperature -->
+    <div class="stat-card @DimClass">
+        <div class="stat-label">CPU Temperature</div>
+        <div class="stat-value @(TemperatureHelper.GetColorClass(_latest?.CpuTempCelsius))">
+            @(_latest?.CpuTempCelsius.ToString("F1", CultureInfo.InvariantCulture) ?? "--")
+            <span class="stat-unit">C</span>
+        </div>
+        <div class="sparkline-container">
+            <SparklineChart Data="@_tempData" Color="@(TemperatureHelper.GetSparklineColor(_latest?.CpuTempCelsius))" />
+        </div>
+    </div>
 
-<p>Fan control dashboard is coming soon.</p>
+    <!-- Card 2: CPU Usage -->
+    <div class="stat-card @DimClass">
+        <div class="stat-label">CPU Usage</div>
+        <div class="stat-value">
+            @(_latest?.CpuUsagePercent.ToString("F1", CultureInfo.InvariantCulture) ?? "--")
+            <span class="stat-unit">%</span>
+        </div>
+        <div class="sparkline-container">
+            <SparklineChart Data="@_cpuData" Color="#4dabf7" MinOverride="0" MaxOverride="100" />
+        </div>
+    </div>
+
+    <!-- Card 3: Fan RPM -->
+    <div class="stat-card @DimClass">
+        <div class="stat-label">Fan Speed</div>
+        <div class="stat-value">
+            @(_latest?.FanRpm.ToString() ?? "--")
+            <span class="stat-unit">RPM</span>
+        </div>
+        <div class="sparkline-container">
+            <SparklineChart Data="@_rpmData" Color="#4dabf7" />
+        </div>
+    </div>
+
+    <!-- Card 4: Fan Control (placeholder — implemented in Plan 03) -->
+    <div class="stat-card">
+        <div class="stat-label">Fan Control</div>
+        <div class="stat-value">
+            PWM @(_latest?.PwmValue.ToString() ?? "--")
+        </div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 1rem;">
+            Slider control coming in next plan.
+        </p>
+    </div>
+</div>
+
+@code {
+    [Inject] private DashboardNotificationService Notifications { get; set; } = default!;
+    [Inject] private CircularBuffer<SystemReading> Buffer { get; set; } = default!;
+    [Inject] private ISshConnectionManager SshManager { get; set; } = default!;
+
+    private SystemReading? _latest;
+    private double[] _tempData = Array.Empty<double>();
+    private double[] _cpuData = Array.Empty<double>();
+    private double[] _rpmData = Array.Empty<double>();
+    private bool _isConnected = true;
+
+    private string DimClass => _isConnected ? "" : "disconnected-dimmed";
+
+    protected override void OnInitialized()
+    {
+        Notifications.OnReading += OnReadingReceived;
+
+        // Load initial data from buffer
+        var snapshot = Buffer.GetAll();
+        if (snapshot.Length > 0)
+        {
+            _latest = snapshot[^1];
+            _tempData = snapshot.Select(r => r.CpuTempCelsius).ToArray();
+            _cpuData = snapshot.Select(r => r.CpuUsagePercent).ToArray();
+            _rpmData = snapshot.Select(r => (double)r.FanRpm).ToArray();
+        }
+        _isConnected = SshManager.IsConnected;
+    }
+
+    private async void OnReadingReceived(SystemReading reading)
+    {
+        try
+        {
+            _latest = reading;
+            _isConnected = SshManager.IsConnected;
+            var snapshot = Buffer.GetAll();
+            _tempData = snapshot.Select(r => r.CpuTempCelsius).ToArray();
+            _cpuData = snapshot.Select(r => r.CpuUsagePercent).ToArray();
+            _rpmData = snapshot.Select(r => (double)r.FanRpm).ToArray();
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException) { }
+    }
+
+    public void Dispose()
+    {
+        Notifications.OnReading -= OnReadingReceived;
+    }
+}
