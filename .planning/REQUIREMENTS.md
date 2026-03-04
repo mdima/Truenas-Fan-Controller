@@ -9,13 +9,13 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Monitoring
 
-- [ ] **MON-01**: User can see current CPU temperature in Celsius, updated every 2-3 seconds via SignalR push
-- [ ] **MON-02**: CPU temperature display is color-coded: green below 50C, orange below 70C, red at 70C and above
-- [ ] **MON-03**: User can see current CPU usage percentage, updated every 2-3 seconds
-- [ ] **MON-04**: User can see current fan speed in RPM, updated every 2-3 seconds
-- [ ] **MON-05**: Dashboard shows a rolling 5-minute sparkline chart for CPU temperature (TrueNAS style)
-- [ ] **MON-06**: Dashboard shows a rolling 5-minute sparkline chart for CPU usage (TrueNAS style)
-- [ ] **MON-07**: Dashboard shows a rolling 5-minute sparkline chart for fan RPM (TrueNAS style)
+- [x] **MON-01**: User can see current CPU temperature in Celsius, updated every 2-3 seconds via SignalR push
+- [x] **MON-02**: CPU temperature display is color-coded: green below 50C, orange below 70C, red at 70C and above
+- [x] **MON-03**: User can see current CPU usage percentage, updated every 2-3 seconds
+- [x] **MON-04**: User can see current fan speed in RPM, updated every 2-3 seconds
+- [x] **MON-05**: Dashboard shows a rolling 5-minute sparkline chart for CPU temperature (TrueNAS style)
+- [x] **MON-06**: Dashboard shows a rolling 5-minute sparkline chart for CPU usage (TrueNAS style)
+- [x] **MON-07**: Dashboard shows a rolling 5-minute sparkline chart for fan RPM (TrueNAS style)
 
 ### Fan Control
 
@@ -47,7 +47,7 @@ Requirements for initial release. Each maps to roadmap phases.
 
 - [x] **UI-01**: Dashboard uses a dark theme suitable for homelab/server room use
 - [x] **UI-02**: Dashboard is responsive and usable on mobile devices
-- [ ] **UI-03**: Dashboard displays all monitoring values (temp, CPU, fan RPM, current PWM) and charts in a single-page layout
+- [x] **UI-03**: Dashboard displays all monitoring values (temp, CPU, fan RPM, current PWM) and charts in a single-page layout
 - [x] **UI-04**: Dashboard receives real-time updates via SignalR (no client-side polling)
 
 ### Data
@@ -95,13 +95,13 @@ Deferred to future release. Tracked but not in current roadmap.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| MON-01 | Phase 3 | Pending |
-| MON-02 | Phase 3 | Pending |
-| MON-03 | Phase 3 | Pending |
-| MON-04 | Phase 3 | Pending |
-| MON-05 | Phase 3 | Pending |
-| MON-06 | Phase 3 | Pending |
-| MON-07 | Phase 3 | Pending |
+| MON-01 | Phase 3 | Complete |
+| MON-02 | Phase 3 | Complete |
+| MON-03 | Phase 3 | Complete |
+| MON-04 | Phase 3 | Complete |
+| MON-05 | Phase 3 | Complete |
+| MON-06 | Phase 3 | Complete |
+| MON-07 | Phase 3 | Complete |
 | FAN-01 | Phase 2 | Complete |
 | FAN-02 | Phase 2 | Complete |
 | FAN-03 | Phase 3 | Pending |
@@ -115,7 +115,7 @@ Deferred to future release. Tracked but not in current roadmap.
 | CFG-03 | Phase 1 | Complete |
 | UI-01 | Phase 3 | Complete |
 | UI-02 | Phase 3 | Complete |
-| UI-03 | Phase 3 | Pending |
+| UI-03 | Phase 3 | Complete |
 | UI-04 | Phase 3 | Complete |
 | DATA-01 | Phase 2 | Complete |
 | DATA-02 | Phase 2 | Complete |

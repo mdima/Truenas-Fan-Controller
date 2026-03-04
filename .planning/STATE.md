@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: planning
-stopped_at: Completed 03-blazor-dashboard 03-01-PLAN.md
-last_updated: "2026-03-04T16:19:29.149Z"
+stopped_at: Completed 03-blazor-dashboard 03-02-PLAN.md
+last_updated: "2026-03-04T16:31:51.221Z"
 last_activity: "2026-03-03 — Roadmap revised: removed API layer, added Services and Data Layer phase, charts and restore button moved to Blazor Dashboard phase. All 28 requirements mapped."
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 10
-  completed_plans: 8
+  completed_plans: 9
   percent: 0
 ---
 
@@ -58,6 +58,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 02.1-ssh-hardware-layer P01 | 4 | 2 tasks | 10 files |
 | Phase 02.1-ssh-hardware-layer P02 | 6 | 2 tasks | 7 files |
 | Phase 03-blazor-dashboard P01 | 7 | 3 tasks | 20 files |
+| Phase 03-blazor-dashboard P02 | 10 | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -93,6 +94,9 @@ Recent decisions affecting current work:
 - [Phase 02.1-ssh-hardware-layer]: HardwareStartupValidator SSH check is first — fail-fast before any sysfs probing
 - [Phase 02.1-ssh-hardware-layer]: Program.cs --detect validates SSH env vars present before attempting connection; actionable error messages for all failure modes
 - [Phase 03-blazor-dashboard]: bUnit 2.5.3 uses Render<T> not RenderComponent<T> (error-level obsolete); LayoutComponentBase uses Body parameter not ChildContent for bUnit testing; TemperatureHelper extracted as static class for testability
+- [Phase 03-blazor-dashboard]: svg:text used instead of plain <text> in SparklineChart — Blazor Razor parser intercepts <text> as special directive
+- [Phase 03-blazor-dashboard]: CultureInfo.InvariantCulture added to ToString(F1) in Index.razor — locale-sensitive formatting produced commas instead of periods
+- [Phase 03-blazor-dashboard]: StatsUpdateTests use buffer pre-loading not async event firing — bUnit async void + InvokeAsync timing limitation prevents WaitForAssertion from observing renders
 
 ### Roadmap Evolution
 
@@ -110,6 +114,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-04T16:19:29.144Z
-Stopped at: Completed 03-blazor-dashboard 03-01-PLAN.md
+Last session: 2026-03-04T16:31:51.216Z
+Stopped at: Completed 03-blazor-dashboard 03-02-PLAN.md
 Resume file: None
