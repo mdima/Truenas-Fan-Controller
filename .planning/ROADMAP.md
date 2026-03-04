@@ -63,10 +63,11 @@ Plans:
   3. The startup validator verifies SSH connectivity and remote sysfs access, failing fast with actionable errors if SSH connection fails
   4. MonitoringService reads CPU temperature, fan RPM, PWM, and CPU usage (/proc/stat) from the remote host via SSH
   5. The SSH connection is persistent (not reconnecting every 3 seconds) and recovers gracefully from transient disconnections
-**Plans:** 0 plans
+**Plans:** 2 plans
 
 Plans:
-- [ ] TBD (run /gsd:plan-phase 02.1 to break down)
+- [ ] 02.1-01-PLAN.md — SSH.NET package, SshOptions, ISshConnectionManager, SshConnectionManager (persistent + reconnect), SshSysfsReader
+- [ ] 02.1-02-PLAN.md — HwmonDetector remote refactor, MonitoringService /proc/stat via SSH, HardwareStartupValidator SSH-first checks, DI wiring, .env.example
 
 ### Phase 3: Blazor Dashboard
 **Goal**: A single-page Blazor Server dashboard displays live system stats and rolling 5-minute sparkline charts via SignalR push and lets the user control fan speed and restore automatic mode entirely through the UI — no REST API involved
@@ -112,6 +113,6 @@ Phases execute in numeric order: 1 → 2 → 2.1 → 3 → 4
 |-------|----------------|--------|-----------|
 | 1. Hardware Foundation | 2/2 | Complete   | 2026-03-03 |
 | 2. Services and Data Layer | 3/3 | Complete   | 2026-03-04 |
-| 2.1. SSH Hardware Layer (INSERTED) | 0/? | Not started | - |
+| 2.1. SSH Hardware Layer (INSERTED) | 0/2 | Not started | - |
 | 3. Blazor Dashboard | 0/4 | Not started | - |
 | 4. Docker Deployment | 0/2 | Not started | - |
