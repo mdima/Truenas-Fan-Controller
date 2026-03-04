@@ -45,10 +45,10 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Frontend
 
-- [ ] **UI-01**: Dashboard uses a dark theme suitable for homelab/server room use
-- [ ] **UI-02**: Dashboard is responsive and usable on mobile devices
+- [x] **UI-01**: Dashboard uses a dark theme suitable for homelab/server room use
+- [x] **UI-02**: Dashboard is responsive and usable on mobile devices
 - [ ] **UI-03**: Dashboard displays all monitoring values (temp, CPU, fan RPM, current PWM) and charts in a single-page layout
-- [ ] **UI-04**: Dashboard receives real-time updates via SignalR (no client-side polling)
+- [x] **UI-04**: Dashboard receives real-time updates via SignalR (no client-side polling)
 
 ### Data
 
@@ -113,10 +113,10 @@ Deferred to future release. Tracked but not in current roadmap.
 | CFG-01 | Phase 1 | Complete |
 | CFG-02 | Phase 1 | Complete |
 | CFG-03 | Phase 1 | Complete |
-| UI-01 | Phase 3 | Pending |
-| UI-02 | Phase 3 | Pending |
+| UI-01 | Phase 3 | Complete |
+| UI-02 | Phase 3 | Complete |
 | UI-03 | Phase 3 | Pending |
-| UI-04 | Phase 3 | Pending |
+| UI-04 | Phase 3 | Complete |
 | DATA-01 | Phase 2 | Complete |
 | DATA-02 | Phase 2 | Complete |
 | DEP-01 | Phase 4 | Pending |

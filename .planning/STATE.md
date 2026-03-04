@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: planning
-stopped_at: Phase 3 context gathered
-last_updated: "2026-03-04T15:25:25.720Z"
+stopped_at: Completed 03-blazor-dashboard 03-01-PLAN.md
+last_updated: "2026-03-04T16:19:29.149Z"
 last_activity: "2026-03-03 — Roadmap revised: removed API layer, added Services and Data Layer phase, charts and restore button moved to Blazor Dashboard phase. All 28 requirements mapped."
 progress:
   total_phases: 5
   completed_phases: 3
-  total_plans: 7
-  completed_plans: 7
+  total_plans: 10
+  completed_plans: 8
   percent: 0
 ---
 
@@ -57,6 +57,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 02-services-and-data-layer P03 | 3 | 2 tasks | 4 files |
 | Phase 02.1-ssh-hardware-layer P01 | 4 | 2 tasks | 10 files |
 | Phase 02.1-ssh-hardware-layer P02 | 6 | 2 tasks | 7 files |
+| Phase 03-blazor-dashboard P01 | 7 | 3 tasks | 20 files |
 
 ## Accumulated Context
 
@@ -91,6 +92,7 @@ Recent decisions affecting current work:
 - [Phase 02.1-ssh-hardware-layer]: HwmonDetector stays static class — signature changed to RunDetect(ISshConnectionManager ssh)
 - [Phase 02.1-ssh-hardware-layer]: HardwareStartupValidator SSH check is first — fail-fast before any sysfs probing
 - [Phase 02.1-ssh-hardware-layer]: Program.cs --detect validates SSH env vars present before attempting connection; actionable error messages for all failure modes
+- [Phase 03-blazor-dashboard]: bUnit 2.5.3 uses Render<T> not RenderComponent<T> (error-level obsolete); LayoutComponentBase uses Body parameter not ChildContent for bUnit testing; TemperatureHelper extracted as static class for testability
 
 ### Roadmap Evolution
 
@@ -108,6 +110,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-04T15:25:25.715Z
-Stopped at: Phase 3 context gathered
-Resume file: .planning/phases/03-blazor-dashboard/03-CONTEXT.md
+Last session: 2026-03-04T16:19:29.144Z
+Stopped at: Completed 03-blazor-dashboard 03-01-PLAN.md
+Resume file: None
