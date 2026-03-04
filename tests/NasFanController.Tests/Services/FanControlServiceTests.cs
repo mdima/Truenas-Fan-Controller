@@ -1,0 +1,139 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using NasFanController.Hardware;
+using NasFanController.Services;
+
+namespace NasFanController.Tests.Services;
+
+public class FanControlServiceTests
+{
+    private readonly ISysfsReader _sysfs;
+    private readonly ILogger<FanControlService> _logger;
+    private readonly IOptions<HardwareOptions> _options;
+    private const string PwmPath = "/test/pwm1";
+
+    public FanControlServiceTests()
+    {
+        _sysfs = Substitute.For<ISysfsReader>();
+        _logger = Substitute.For<ILogger<FanControlService>>();
+        _options = Options.Create(new HardwareOptions
+        {
+            TempInputPath = "/test/temp1_input",
+            FanInputPath = "/test/fan1_input",
+            PwmPath = PwmPath
+        });
+
+        // Default: current PWM reads as 128
+        _sysfs.ReadAsync(PwmPath, Arg.Any<CancellationToken>()).Returns("128\n");
+    }
+
+    private FanControlService CreateService() => new(_sysfs, _options, _logger);
+
+    [Fact]
+    public async Task SetPwmAsync_NormalValue_WritesCorrectValueAndReturnsIt()
+    {
+        var sut = CreateService();
+
+        var result = await sut.SetPwmAsync(200);
+
+        await _sysfs.Received(1).WriteAsync(PwmPath, "200", Arg.Any<CancellationToken>());
+        Assert.Equal(200, result);
+    }
+
+    [Fact]
+    public async Task SetPwmAsync_BelowFloor_ClampsTo30()
+    {
+        var sut = CreateService();
+
+        var result = await sut.SetPwmAsync(10);
+
+        await _sysfs.Received(1).WriteAsync(PwmPath, "30", Arg.Any<CancellationToken>());
+        Assert.Equal(30, result);
+    }
+
+    [Fact]
+    public async Task SetPwmAsync_Zero_ClampsTo30()
+    {
+        var sut = CreateService();
+
+        var result = await sut.SetPwmAsync(0);
+
+        await _sysfs.Received(1).WriteAsync(PwmPath, "30", Arg.Any<CancellationToken>());
+        Assert.Equal(30, result);
+    }
+
+    [Fact]
+    public async Task SetPwmAsync_AboveCeiling_ClampsTo255()
+    {
+        var sut = CreateService();
+
+        var result = await sut.SetPwmAsync(300);
+
+        await _sysfs.Received(1).WriteAsync(PwmPath, "255", Arg.Any<CancellationToken>());
+        Assert.Equal(255, result);
+    }
+
+    [Fact]
+    public async Task SetPwmAsync_ExactlyAtCeiling_Writes255()
+    {
+        var sut = CreateService();
+
+        var result = await sut.SetPwmAsync(255);
+
+        await _sysfs.Received(1).WriteAsync(PwmPath, "255", Arg.Any<CancellationToken>());
+        Assert.Equal(255, result);
+    }
+
+    [Fact]
+    public async Task SetPwmAsync_ExactlyAtFloor_Writes30()
+    {
+        var sut = CreateService();
+
+        var result = await sut.SetPwmAsync(30);
+
+        await _sysfs.Received(1).WriteAsync(PwmPath, "30", Arg.Any<CancellationToken>());
+        Assert.Equal(30, result);
+    }
+
+    [Fact]
+    public async Task SetPwmAsync_Always_LogsInformationWithOldAndNewValues()
+    {
+        var sut = CreateService();
+
+        await sut.SetPwmAsync(200);
+
+        _logger.Received(1).Log(
+            LogLevel.Information,
+            Arg.Any<EventId>(),
+            Arg.Is<object>(o => o.ToString()!.Contains("128") && o.ToString()!.Contains("200")),
+            Arg.Any<Exception?>(),
+            Arg.Any<Func<object, Exception?, string>>());
+    }
+
+    [Fact]
+    public async Task SetPwmAsync_ClampedValue_LogsDebugWithRequestedAndClamped()
+    {
+        var sut = CreateService();
+
+        await sut.SetPwmAsync(10);
+
+        _logger.Received().Log(
+            LogLevel.Debug,
+            Arg.Any<EventId>(),
+            Arg.Is<object>(o => o.ToString()!.Contains("10") && o.ToString()!.Contains("30")),
+            Arg.Any<Exception?>(),
+            Arg.Any<Func<object, Exception?, string>>());
+    }
+
+    [Fact]
+    public async Task GetCurrentPwmAsync_ReadsFromSysfsAndReturnsParsedInt()
+    {
+        _sysfs.ReadAsync(PwmPath, Arg.Any<CancellationToken>()).Returns("128\n");
+        var sut = CreateService();
+
+        var result = await sut.GetCurrentPwmAsync();
+
+        Assert.Equal(128, result);
+    }
+}
