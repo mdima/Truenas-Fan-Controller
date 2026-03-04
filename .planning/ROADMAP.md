@@ -81,13 +81,7 @@ Plans:
   5. A warning banner appears when fan speed is set below PWM 40
   6. Clicking the "Restore Auto" button in the dashboard switches the fan back to automatic mode (pwm1_enable=2) immediately
   7. The dashboard is usable on a mobile phone screen (responsive layout, readable text and controls without zooming)
-**Plans**: TBD
-
-Plans:
-- [ ] 03-01: Blazor Server dashboard page (layout, stats display, color-coded temperature, dark theme, responsive styles)
-- [ ] 03-02: SignalR push integration (server-side broadcast of stats and buffer data every 2-3s, Blazor component subscription)
-- [ ] 03-03: Fan control UI (debounced PWM slider, low-speed warning banner, "Restore Auto" button calling service via DI)
-- [ ] 03-04: Sparkline chart components (rolling 5-minute charts for temp, CPU usage, fan RPM backed by circular buffer data)
+**Plans:** 3 plansPlans:- [ ] 03-01-PLAN.md — Service layer extensions (DashboardNotificationService, IFanControlService mode methods), dark theme CSS, minimal header layout- [ ] 03-02-PLAN.md — SparklineChart SVG component and dashboard Index.razor with live stats, color-coded temp, and embedded sparklines- [ ] 03-03-PLAN.md — Fan control card (debounced PWM slider, low-speed warning, Restore Auto / Switch to Manual buttons) + human verification
 
 ### Phase 4: Docker Deployment
 **Goal**: The application ships as a correctly configured Docker container that a user can deploy to any LAN machine and manage their TrueNAS NAS remotely via SSH
