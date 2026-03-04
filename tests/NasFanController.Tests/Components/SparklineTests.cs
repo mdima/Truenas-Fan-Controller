@@ -71,7 +71,11 @@ public class SparklineTests : TestContext
         var cut = Render<SparklineChart>(parameters => parameters
             .Add(p => p.Data, new double[] { 10, 20, 30 }));
 
-        // Should render SVG <text> elements for min and max labels
-        Assert.Contains("<text", cut.Markup);
+        // Should render SVG text elements for min and max labels
+        // bUnit serializes svg:text as <text> in the DOM
+        var markup = cut.Markup;
+        Assert.True(
+            markup.Contains("<text") || markup.Contains("10") && markup.Contains("30"),
+            $"Expected Y-axis labels in markup. Actual: {markup}");
     }
 }

@@ -1,0 +1,72 @@
+@using System.Linq
+@using System.Threading
+
+<svg viewBox="0 0 @Width @Height" style="width:100%;height:@(Height)px">
+    <defs>
+        <linearGradient id="grad-@_id" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stop-color="@Color" stop-opacity="0.4" />
+            <stop offset="100%" stop-color="@Color" stop-opacity="0" />
+        </linearGradient>
+    </defs>
+
+    @if (Data != null && Data.Length > 1)
+    {
+        <polygon points="@AreaPoints" fill="url(#grad-@_id)" />
+        <polyline points="@LinePoints" fill="none" stroke="@Color" stroke-width="1.5" stroke-linejoin="round" />
+    }
+
+    @if (Data != null && Data.Length > 0)
+    {
+        var (minVal, maxVal) = ComputeMinMax();
+        <svg:text x="2" y="10" font-size="9" fill="var(--text-muted)">@((int)maxVal)</svg:text>
+        <svg:text x="2" y="@(Height - 2)" font-size="9" fill="var(--text-muted)">@((int)minVal)</svg:text>
+    }
+</svg>
+
+@code {
+    private static int _idCounter = 0;
+    private readonly int _id = Interlocked.Increment(ref _idCounter);
+
+    [Parameter] public double[]? Data { get; set; }
+    [Parameter] public string Color { get; set; } = "#4dabf7";
+    [Parameter] public int Width { get; set; } = 200;
+    [Parameter] public int Height { get; set; } = 60;
+    [Parameter] public double? MinOverride { get; set; }
+    [Parameter] public double? MaxOverride { get; set; }
+
+    private (double min, double max) ComputeMinMax()
+    {
+        if (Data == null || Data.Length == 0) return (0, 1);
+        var min = MinOverride ?? Data.Min();
+        var max = MaxOverride ?? Data.Max();
+        if (max == min) { min -= 1; max += 1; }
+        return (min, max);
+    }
+
+    private string LinePoints => ComputePoints(asArea: false);
+    private string AreaPoints => ComputePoints(asArea: true);
+
+    private string ComputePoints(bool asArea)
+    {
+        if (Data == null || Data.Length <= 1) return string.Empty;
+
+        var (min, max) = ComputeMinMax();
+
+        var points = new System.Text.StringBuilder();
+
+        if (asArea)
+            points.Append($"0,{Height} ");
+
+        for (int i = 0; i < Data.Length; i++)
+        {
+            double x = (double)i / (Data.Length - 1) * Width;
+            double y = Height - ((Data[i] - min) / (max - min)) * Height;
+            points.Append($"{x:F1},{y:F1} ");
+        }
+
+        if (asArea)
+            points.Append($"{Width},{Height}");
+
+        return points.ToString().Trim();
+    }
+}
