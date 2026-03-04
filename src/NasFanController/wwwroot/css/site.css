@@ -164,3 +164,86 @@ html, body {
         font-size: 2rem;
     }
 }
+
+/* ---- Fan control card ---- */
+
+.fan-control-card { border-color: var(--fan-control-accent); border-width: 1px; }
+
+.fan-mode-note {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    margin: 0.5rem 0 1rem;
+}
+
+.slider-container { margin: 1rem 0; }
+
+.fan-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--border);
+    outline: none;
+}
+.fan-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--fan-control-accent);
+    cursor: pointer;
+}
+.fan-slider::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--fan-control-accent);
+    cursor: pointer;
+    border: none;
+}
+.fan-slider:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.slider-labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    margin-top: 0.25rem;
+}
+
+.low-speed-warning {
+    background: var(--warning-bg);
+    color: var(--temp-orange);
+    padding: 0.5rem 0.75rem;
+    border-radius: 6px;
+    font-size: 0.85rem;
+    margin: 0.75rem 0;
+}
+
+.fan-btn {
+    display: block;
+    width: 100%;
+    padding: 0.6rem 1rem;
+    border: none;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    font-weight: 500;
+    cursor: pointer;
+    margin-top: 0.75rem;
+    transition: opacity 0.2s;
+}
+.fan-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.fan-btn-auto {
+    background: var(--temp-green);
+    color: #1a1d23;
+}
+.fan-btn-manual {
+    background: var(--fan-control-accent);
+    color: #1a1d23;
+}
+.fan-btn:hover:not(:disabled) { opacity: 0.85; }

@@ -43,15 +43,51 @@
         </div>
     </div>
 
-    <!-- Card 4: Fan Control (placeholder — implemented in Plan 03) -->
-    <div class="stat-card">
+    <!-- Card 4: Fan Control -->
+    <div class="stat-card fan-control-card @DimClass">
         <div class="stat-label">Fan Control</div>
-        <div class="stat-value">
-            PWM @(_latest?.PwmValue.ToString() ?? "--")
-        </div>
-        <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 1rem;">
-            Slider control coming in next plan.
-        </p>
+
+        @if (_isAutoMode)
+        {
+            <div class="stat-value" style="color: var(--temp-green);">AUTO</div>
+            <p class="fan-mode-note">Fan is in automatic mode</p>
+            <button class="fan-btn fan-btn-manual"
+                    @onclick="OnSwitchToManual"
+                    disabled="@(!_isConnected)">
+                Switch to Manual
+            </button>
+        }
+        else
+        {
+            <div class="stat-value">
+                PWM <span style="color: var(--fan-control-accent);">@_sliderValue</span>
+            </div>
+
+            <div class="slider-container">
+                <input type="range" min="30" max="255"
+                       value="@_sliderValue"
+                       @oninput="OnSliderInput"
+                       class="fan-slider"
+                       disabled="@(!_isConnected)" />
+                <div class="slider-labels">
+                    <span>30</span>
+                    <span>255</span>
+                </div>
+            </div>
+
+            @if (_sliderValue < 40)
+            {
+                <div class="low-speed-warning">
+                    Low fan speed — risk of overheating
+                </div>
+            }
+
+            <button class="fan-btn fan-btn-auto"
+                    @onclick="OnRestoreAuto"
+                    disabled="@(!_isConnected)">
+                Restore Auto
+            </button>
+        }
     </div>
 </div>
 
@@ -59,6 +95,7 @@
     [Inject] private DashboardNotificationService Notifications { get; set; } = default!;
     [Inject] private CircularBuffer<SystemReading> Buffer { get; set; } = default!;
     [Inject] private ISshConnectionManager SshManager { get; set; } = default!;
+    [Inject] private IFanControlService FanControl { get; set; } = default!;
 
     private SystemReading? _latest;
     private double[] _tempData = Array.Empty<double>();
@@ -66,9 +103,16 @@
     private double[] _rpmData = Array.Empty<double>();
     private bool _isConnected = true;
 
+    // Fan control state
+    private int _sliderValue = 128;
+    private int _lastReadPwm = 0;
+    private bool _isAutoMode = false;
+    private bool _isApplying = false;
+    private CancellationTokenSource? _debounceCts;
+
     private string DimClass => _isConnected ? "" : "disconnected-dimmed";
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         Notifications.OnReading += OnReadingReceived;
 
@@ -82,6 +126,25 @@
             _rpmData = snapshot.Select(r => (double)r.FanRpm).ToArray();
         }
         _isConnected = SshManager.IsConnected;
+
+        // Read initial fan mode
+        try
+        {
+            var enable = await FanControl.GetPwmEnableAsync();
+            _isAutoMode = enable == 2;
+        }
+        catch
+        {
+            _isAutoMode = false;
+        }
+
+        // Read initial PWM
+        try
+        {
+            _sliderValue = await FanControl.GetCurrentPwmAsync();
+            _lastReadPwm = _sliderValue;
+        }
+        catch { }
     }
 
     private async void OnReadingReceived(SystemReading reading)
@@ -90,6 +153,12 @@
         {
             _latest = reading;
             _isConnected = SshManager.IsConnected;
+            _lastReadPwm = reading.PwmValue;
+
+            // Only update slider if no debounce is pending (avoid slider state race)
+            if (_debounceCts == null || _debounceCts.IsCancellationRequested)
+                _sliderValue = reading.PwmValue;
+
             var snapshot = Buffer.GetAll();
             _tempData = snapshot.Select(r => r.CpuTempCelsius).ToArray();
             _cpuData = snapshot.Select(r => r.CpuUsagePercent).ToArray();
@@ -99,8 +168,47 @@
         catch (ObjectDisposedException) { }
     }
 
+    private async Task OnSliderInput(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var newValue)) return;
+        _sliderValue = Math.Clamp(newValue, 30, 255);
+        StateHasChanged();
+
+        _debounceCts?.Cancel();
+        _debounceCts?.Dispose();
+        _debounceCts = new CancellationTokenSource();
+        var ct = _debounceCts.Token;
+
+        try
+        {
+            await Task.Delay(500, ct);
+            _isApplying = true;
+            StateHasChanged();
+            await FanControl.SetPwmAsync(_sliderValue);
+            _isApplying = false;
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { _isApplying = false; }
+    }
+
+    private async Task OnRestoreAuto()
+    {
+        await FanControl.RestoreAutoAsync();
+        _isAutoMode = true;
+    }
+
+    private async Task OnSwitchToManual()
+    {
+        await FanControl.SetManualAsync();
+        _isAutoMode = false;
+        _sliderValue = await FanControl.GetCurrentPwmAsync();
+    }
+
     public void Dispose()
     {
         Notifications.OnReading -= OnReadingReceived;
+        _debounceCts?.Cancel();
+        _debounceCts?.Dispose();
     }
 }

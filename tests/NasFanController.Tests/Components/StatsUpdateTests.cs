@@ -6,6 +6,7 @@ using NasFanController.Data;
 using NasFanController.Infrastructure;
 using NasFanController.Services;
 using Xunit;
+using System.Threading;
 
 namespace NasFanController.Tests.Components;
 
@@ -26,6 +27,12 @@ public class StatsUpdateTests : TestContext
         Services.AddSingleton(buffer);
 
         Services.AddSingleton<DashboardNotificationService>();
+
+        var fanControl = Substitute.For<IFanControlService>();
+        fanControl.GetPwmEnableAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(1));
+        fanControl.GetCurrentPwmAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(128));
+        fanControl.SetPwmAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(128));
+        Services.AddSingleton(fanControl);
     }
 
     [Fact]
