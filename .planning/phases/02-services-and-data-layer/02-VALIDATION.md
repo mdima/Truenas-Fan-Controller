@@ -17,9 +17,9 @@ created: 2026-03-04
 
 | Property | Value |
 |----------|-------|
-| **Framework** | xUnit + Microsoft.Extensions.DependencyInjection testing |
-| **Config file** | none — Wave 0 installs |
-| **Quick run command** | `dotnet test --filter "Category=Phase02"` |
+| **Framework** | xUnit + NSubstitute |
+| **Config file** | none — Plan 01 Task 1 creates test project |
+| **Quick run command** | `dotnet test tests/NasFanController.Tests/` |
 | **Full suite command** | `dotnet test` |
 | **Estimated runtime** | ~5 seconds |
 
@@ -27,7 +27,7 @@ created: 2026-03-04
 
 ## Sampling Rate
 
-- **After every task commit:** Run `dotnet test --filter "Category=Phase02"`
+- **After every task commit:** Run `dotnet test tests/NasFanController.Tests/`
 - **After every plan wave:** Run `dotnet test`
 - **Before `/gsd:verify-work`:** Full suite must be green
 - **Max feedback latency:** 5 seconds
@@ -36,23 +36,24 @@ created: 2026-03-04
 
 ## Per-Task Verification Map
 
-| Task ID | Plan | Wave | Requirement | Test Type | Automated Command | File Exists | Status |
-|---------|------|------|-------------|-----------|-------------------|-------------|--------|
-| 02-01-01 | 01 | 1 | DATA-01 | unit | `dotnet test --filter "Category=Phase02"` | ❌ W0 | ⬜ pending |
-| 02-02-01 | 02 | 1 | DATA-02 | unit | `dotnet test --filter "Category=Phase02"` | ❌ W0 | ⬜ pending |
-| 02-03-01 | 03 | 1 | SAFE-01, SAFE-02 | unit | `dotnet test --filter "Category=Phase02"` | ❌ W0 | ⬜ pending |
-| 02-03-02 | 03 | 1 | FAN-01, FAN-02, FAN-04 | unit | `dotnet test --filter "Category=Phase02"` | ❌ W0 | ⬜ pending |
-| 02-03-03 | 03 | 1 | SAFE-04 | unit | `dotnet test --filter "Category=Phase02"` | ❌ W0 | ⬜ pending |
+| Task ID | Plan | Wave | Requirement | Test Type | Automated Command | Status |
+|---------|------|------|-------------|-----------|-------------------|--------|
+| 02-01-T1 | 01 | 1 | DATA-01 | build | `dotnet build tests/NasFanController.Tests/` | pending |
+| 02-01-T2 | 01 | 1 | DATA-01 | unit | `dotnet test tests/NasFanController.Tests/ --filter "CircularBuffer"` | pending |
+| 02-02-T1 | 02 | 2 | FAN-01, FAN-02, FAN-04 | unit | `dotnet test tests/NasFanController.Tests/ --filter "FanControl"` | pending |
+| 02-02-T2 | 02 | 2 | SAFE-01, SAFE-02, SAFE-04 | unit | `dotnet test tests/NasFanController.Tests/ --filter "SafetyLifecycle"` | pending |
+| 02-03-T1 | 03 | 3 | DATA-02 | unit | `dotnet test tests/NasFanController.Tests/ --filter "MonitoringService"` | pending |
+| 02-03-T2 | 03 | 3 | DATA-02 | build | `dotnet build src/NasFanController/` | pending |
 
-*Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
+*Status: pending / green / red / flaky*
 
 ---
 
 ## Wave 0 Requirements
 
-- [ ] Test project `tests/NasFanController.Tests/` — xUnit test project targeting net10.0
-- [ ] `NasFanController.Tests.csproj` — references main project, xUnit, Moq or NSubstitute
-- [ ] Shared fixtures for ISysfsReader mock setup
+- [ ] Test project `tests/NasFanController.Tests/` — xUnit test project targeting net10.0 (created by Plan 01 Task 1)
+- [ ] `NasFanController.Tests.csproj` — references main project, xUnit, NSubstitute
+- [ ] InternalsVisibleTo for testing internal methods
 
 *If none: "Existing infrastructure covers all phase requirements."*
 
