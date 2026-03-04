@@ -2,7 +2,7 @@
 
 ## Overview
 
-Build a .NET 10 + Blazor Server fan control dashboard for a QNAP TS-469L running TrueNAS SCALE. The hardware abstraction layer is proven first (sysfs reads and writes verified), then the application services and data layer is built on top (fan control, safety lifecycle, background monitoring, and in-memory circular buffer), then the Blazor Server dashboard with SignalR real-time push, sparkline charts, and fan control UI, and finally the Docker packaging that delivers the full application to the NAS. Blazor components call injected services directly — there are no REST API controllers.
+Build a .NET 10 + Blazor Server fan control dashboard that runs on a separate LAN machine and remotely manages a QNAP TS-469L running TrueNAS SCALE via SSH. The hardware abstraction layer provides local sysfs interfaces (Phase 1), application services handle fan control, safety lifecycle, and monitoring (Phase 2), then SSH-based remote access replaces local file I/O (Phase 2.1), followed by the Blazor Server dashboard with SignalR real-time push (Phase 3), and finally Docker packaging with SSH key mounting (Phase 4). Blazor components call injected services directly — there are no REST API controllers.
 
 ## Phases
 
@@ -52,9 +52,25 @@ Plans:
 - [ ] 02-02-PLAN.md — FanControlService (PWM clamp/logging) and SafetyLifecycleService (startup/shutdown hooks)
 - [ ] 02-03-PLAN.md — MonitoringService (BackgroundService polling loop) and DI wiring in Program.cs
 
+### Phase 02.1: SSH Hardware Layer (INSERTED)
+
+**Goal**: Replace local sysfs file I/O with SSH-based remote access to TrueNAS. SshSysfsReader implements ISysfsReader over a persistent SSH connection, HwmonDetector and startup validator work remotely, MonitoringService reads /proc/stat via SSH. Docker container no longer needs privileged mode — just an SSH key mount.
+**Depends on:** Phase 2
+**Requirements**: SSH-01, SSH-02, SSH-03
+**Success Criteria** (what must be TRUE):
+  1. The application connects to the TrueNAS host via SSH using a private key and can read/write sysfs files remotely
+  2. The --detect utility discovers hwmon chips on the remote TrueNAS host over SSH (not locally)
+  3. The startup validator verifies SSH connectivity and remote sysfs access, failing fast with actionable errors if SSH connection fails
+  4. MonitoringService reads CPU temperature, fan RPM, PWM, and CPU usage (/proc/stat) from the remote host via SSH
+  5. The SSH connection is persistent (not reconnecting every 3 seconds) and recovers gracefully from transient disconnections
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd:plan-phase 02.1 to break down)
+
 ### Phase 3: Blazor Dashboard
 **Goal**: A single-page Blazor Server dashboard displays live system stats and rolling 5-minute sparkline charts via SignalR push and lets the user control fan speed and restore automatic mode entirely through the UI — no REST API involved
-**Depends on**: Phase 2
+**Depends on**: Phase 02.1
 **Requirements**: MON-01, MON-02, MON-03, MON-04, MON-05, MON-06, MON-07, FAN-03, SAFE-03, UI-01, UI-02, UI-03, UI-04
 **Success Criteria** (what must be TRUE):
   1. CPU temperature, CPU usage percentage, fan RPM, and current PWM value all update on the page every 2-3 seconds without any page reload or manual refresh
@@ -73,14 +89,14 @@ Plans:
 - [ ] 03-04: Sparkline chart components (rolling 5-minute charts for temp, CPU usage, fan RPM backed by circular buffer data)
 
 ### Phase 4: Docker Deployment
-**Goal**: The application ships as a correctly configured Docker container that a user can deploy to TrueNAS SCALE by following documented steps
+**Goal**: The application ships as a correctly configured Docker container that a user can deploy to any LAN machine and manage their TrueNAS NAS remotely via SSH
 **Depends on**: Phase 3
 **Requirements**: DEP-01, DEP-02, DEP-03, DEP-04
 **Success Criteria** (what must be TRUE):
-  1. docker-compose up starts the application and it is accessible at http://[nas-ip]:8080 from a browser on the local network
-  2. The container runs privileged with /sys/class/hwmon and /sys/class/thermal mounted and the application reads hardware data correctly
-  3. docker-compose down triggers automatic fan mode restoration before the container stops
-  4. The README provides step-by-step instructions covering: running the detection utility, configuring the .env file, building and deploying with docker-compose, and troubleshooting sysfs read-only issues on TrueNAS SCALE
+  1. docker-compose up starts the application and it is accessible at http://[host-ip]:8080 from a browser on the local network
+  2. The container mounts an SSH private key volume and connects to the TrueNAS host to read hardware data correctly (no privileged mode needed)
+  3. docker-compose down triggers automatic fan mode restoration on the remote TrueNAS host before the container stops
+  4. The README provides step-by-step instructions covering: enabling SSH on TrueNAS, generating/deploying SSH keys, running the detection utility, configuring the .env file, building and deploying with docker-compose
 **Plans**: TBD
 
 Plans:
@@ -90,11 +106,12 @@ Plans:
 ## Progress
 
 **Execution Order:**
-Phases execute in numeric order: 1 → 2 → 3 → 4
+Phases execute in numeric order: 1 → 2 → 2.1 → 3 → 4
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Hardware Foundation | 2/2 | Complete   | 2026-03-03 |
 | 2. Services and Data Layer | 3/3 | Complete   | 2026-03-04 |
+| 2.1. SSH Hardware Layer (INSERTED) | 0/? | Not started | - |
 | 3. Blazor Dashboard | 0/4 | Not started | - |
 | 4. Docker Deployment | 0/2 | Not started | - |

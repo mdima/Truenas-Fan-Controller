@@ -31,6 +31,12 @@ Requirements for initial release. Each maps to roadmap phases.
 - [ ] **SAFE-03**: User can restore automatic fan control on demand via a button in the dashboard UI
 - [x] **SAFE-04**: Every fan speed change is logged server-side with a timestamp to stdout
 
+### SSH Connectivity
+
+- [ ] **SSH-01**: Application connects to the TrueNAS host via SSH using a private key (configurable host, port, username, key path via environment variables)
+- [ ] **SSH-02**: All sysfs reads and writes (temperature, fan RPM, PWM, pwm_enable) are performed on the remote TrueNAS host over SSH
+- [ ] **SSH-03**: SSH connection is persistent with automatic reconnection on transient failures
+
 ### Setup & Configuration
 
 - [x] **CFG-01**: Hardware paths (temp, fan input, PWM, PWM enable) are configurable via environment variables
@@ -116,11 +122,14 @@ Deferred to future release. Tracked but not in current roadmap.
 | DEP-01 | Phase 4 | Pending |
 | DEP-02 | Phase 4 | Pending |
 | DEP-03 | Phase 4 | Pending |
+| SSH-01 | Phase 2.1 | Pending |
+| SSH-02 | Phase 2.1 | Pending |
+| SSH-03 | Phase 2.1 | Pending |
 | DEP-04 | Phase 4 | Pending |
 
 **Coverage:**
-- v1 requirements: 28 total
-- Mapped to phases: 28
+- v1 requirements: 31 total
+- Mapped to phases: 31
 - Unmapped: 0
 
 ---

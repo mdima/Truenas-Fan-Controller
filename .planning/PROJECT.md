@@ -49,11 +49,11 @@ The fan speed can be reliably read and manually controlled from a web browser, p
 - **Temperature sources:** `/sys/class/thermal/thermal_zone*/temp` via direct sysfs file reads
 - **Fan sources:** `/sys/class/hwmon/hwmon*/fan*_input` via direct sysfs file reads
 - **PWM write:** `/sys/class/hwmon/hwmon*/pwm*` — requires privileged Docker container
-- **Deployment:** Docker container on the NAS itself, accessed from browser/phone on local network
+- **Deployment:** Docker container on a separate LAN machine (not on TrueNAS), connects to NAS via SSH for hardware access, accessed from browser/phone on local network
 
 ## Constraints
 
-- **Privileged mode:** Docker container must run privileged to write to sysfs for PWM control
+- **SSH access:** Docker container connects to TrueNAS via SSH (private key auth) to read/write sysfs for hardware control — no privileged mode needed
 - **Hardware-specific paths:** hwmon paths vary by system — must be configurable via environment variables, detected via utility script
 - **Tech stack:** .NET 10 + Blazor Server (ASP.NET Core backend, SignalR for real-time push)
 - **Port:** Expose on 8080

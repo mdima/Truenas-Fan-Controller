@@ -68,7 +68,7 @@ Recent decisions affecting current work:
 - In-memory charts: circular buffer (~100 data points, 5 min at 3s intervals) — no persistence
 - Charts (sparklines for temp, CPU, fan RPM) are in Phase 3 (Blazor Dashboard), buffer in Phase 2 (Services and Data Layer)
 - SAFE-03 "restore auto" is a UI button in the Blazor dashboard calling the fan service via DI, not an API endpoint
-- Deployment: Docker container, privileged mode required for sysfs writes, port 8080
+- Deployment: Docker container on separate LAN machine, SSH key mount for remote TrueNAS access, port 8080 (no privileged mode needed)
 - [Phase 01-hardware-foundation]: blazorserver template does not accept -f net10.0; scaffolded with net7.0 then manually patched TargetFramework in csproj
 - [Phase 01-hardware-foundation]: PwmEnablePath is nullable string with no [Required]; missing at runtime logs warning and continues per locked decision
 - [Phase 01-hardware-foundation]: --detect check placed before WebApplication.CreateBuilder so HardwareStartupValidator never runs during detection mode
@@ -83,6 +83,10 @@ Recent decisions affecting current work:
 - [Phase 02-services-and-data-layer]: SampleAsync is internal + InternalsVisibleTo to allow direct unit test calls without hosting overhead
 - [Phase 02-services-and-data-layer]: ReadCpuUsageAsync is protected virtual - TestableMonitoringService overrides it to avoid /proc/stat on Windows dev machines
 - [Phase 02-services-and-data-layer]: First /proc/stat read returns 0.0 - no previous delta available, state stored for next cycle
+
+### Roadmap Evolution
+
+- Phase 2.1 inserted after Phase 2: SSH Hardware Layer — app runs remotely, not on TrueNAS. Replace local sysfs I/O with SSH-based remote access. (URGENT — architectural correction)
 
 ### Pending Todos
 
