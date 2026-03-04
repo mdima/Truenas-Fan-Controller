@@ -136,4 +136,74 @@ public class FanControlServiceTests
 
         Assert.Equal(128, result);
     }
+
+    // --- PwmEnable mode control tests ---
+
+    private const string PwmEnablePath = "/test/pwm1_enable";
+
+    private FanControlService CreateServiceWithEnablePath() => new(
+        _sysfs,
+        Options.Create(new HardwareOptions
+        {
+            TempInputPath = "/test/temp1_input",
+            FanInputPath = "/test/fan1_input",
+            PwmPath = PwmPath,
+            PwmEnablePath = PwmEnablePath
+        }),
+        _logger);
+
+    [Fact]
+    public async Task RestoreAutoAsync_WritesTwoToPwmEnablePath()
+    {
+        var sut = CreateServiceWithEnablePath();
+
+        await sut.RestoreAutoAsync();
+
+        await _sysfs.Received(1).WriteAsync(PwmEnablePath, "2", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SetManualAsync_WritesOneToPwmEnablePath()
+    {
+        var sut = CreateServiceWithEnablePath();
+
+        await sut.SetManualAsync();
+
+        await _sysfs.Received(1).WriteAsync(PwmEnablePath, "1", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetPwmEnableAsync_ReadsAndReturnsParsedInt()
+    {
+        _sysfs.ReadAsync(PwmEnablePath, Arg.Any<CancellationToken>()).Returns("2\n");
+        var sut = CreateServiceWithEnablePath();
+
+        var result = await sut.GetPwmEnableAsync();
+
+        Assert.Equal(2, result);
+    }
+
+    [Fact]
+    public async Task RestoreAutoAsync_WhenPwmEnablePathIsNull_ThrowsInvalidOperationException()
+    {
+        var sut = CreateService(); // PwmEnablePath is null in default options
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.RestoreAutoAsync());
+    }
+
+    [Fact]
+    public async Task SetManualAsync_WhenPwmEnablePathIsNull_ThrowsInvalidOperationException()
+    {
+        var sut = CreateService(); // PwmEnablePath is null in default options
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.SetManualAsync());
+    }
+
+    [Fact]
+    public async Task GetPwmEnableAsync_WhenPwmEnablePathIsNull_ThrowsInvalidOperationException()
+    {
+        var sut = CreateService(); // PwmEnablePath is null in default options
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.GetPwmEnableAsync());
+    }
 }
