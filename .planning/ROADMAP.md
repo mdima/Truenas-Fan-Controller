@@ -1,4 +1,4 @@
-# Roadmap: NAS Fan Controller Dashboard
+# Roadmap: Truenas-Fan-Control
 
 ## Overview
 
@@ -31,8 +31,8 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Plans:** 2/2 plans complete
 
 Plans:
-- [ ] 01-01-PLAN.md — .NET project scaffold, hardware abstraction layer (ISysfsReader, HardwareOptions), and startup validator with fail-fast diagnostics
-- [ ] 01-02-PLAN.md — Hardware detection utility (--detect subcommand) and .env.example documentation
+- [x] 01-01-PLAN.md — .NET project scaffold, hardware abstraction layer (ISysfsReader, HardwareOptions), and startup validator with fail-fast diagnostics
+- [x] 01-02-PLAN.md — Hardware detection utility (--detect subcommand) and .env.example documentation
 
 ### Phase 2: Services and Data Layer
 **Goal**: All application services are registered and functional — fan control with validation, safety lifecycle hooks, a background monitoring service sampling hardware every 2-3 seconds, and an in-memory circular buffer holding the last 5 minutes of readings. Blazor components can call these services directly via DI with no API controllers in the loop.
@@ -45,12 +45,12 @@ Plans:
   4. The circular buffer holds approximately 100 data points (5 minutes at 3-second intervals) and discards the oldest entry when full
   5. Calling the fan control service with a PWM value below 30 writes 30 (floor enforced), and a value above 255 is rejected with a validation error
   6. Every fan speed change is recorded to stdout with a timestamp in the application log
-**Plans**: TBD
+**Plans:** 3 plans
 
 Plans:
-- [ ] 02-01: Background monitoring service (IHostedService sampling loop, DI registration, circular buffer population)
-- [ ] 02-02: In-memory circular buffer (fixed-capacity ring buffer, thread-safe reads for SignalR broadcast)
-- [ ] 02-03: Safety lifecycle and fan control service (IHostApplicationLifetime hooks, PWM floor/ceiling enforcement, change logging)
+- [ ] 02-01-PLAN.md — Test infrastructure, SystemReading record, and CircularBuffer with TDD tests
+- [ ] 02-02-PLAN.md — FanControlService (PWM clamp/logging) and SafetyLifecycleService (startup/shutdown hooks)
+- [ ] 02-03-PLAN.md — MonitoringService (BackgroundService polling loop) and DI wiring in Program.cs
 
 ### Phase 3: Blazor Dashboard
 **Goal**: A single-page Blazor Server dashboard displays live system stats and rolling 5-minute sparkline charts via SignalR push and lets the user control fan speed and restore automatic mode entirely through the UI — no REST API involved
