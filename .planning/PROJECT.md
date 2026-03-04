@@ -1,4 +1,4 @@
-# NAS Fan Controller Dashboard
+# Truenas-Fan-Control
 
 ## What This Is
 
