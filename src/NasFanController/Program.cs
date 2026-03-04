@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using NasFanController.Data;
 using NasFanController.Detection;
 using NasFanController.Hardware;
+using NasFanController.Services;
 
 // --detect subcommand: run hardware detection and exit without starting the web host.
 // This must be checked before WebApplication.CreateBuilder so that Kestrel, DI, and
@@ -32,6 +34,15 @@ builder.Services.AddSingleton<ISysfsReader, SysfsReader>();
 // Startup validator — probes all configured sysfs paths and stops the app if any required path
 // is missing or unreadable. Must be registered after ISysfsReader and HardwareOptions.
 builder.Services.AddHostedService<HardwareStartupValidator>();
+
+// Phase 2 — Services and Data Layer
+// Registration order matters: CircularBuffer first (MonitoringService depends on it),
+// then IFanControlService, then lifecycle service, then the monitoring loop last.
+builder.Services.AddSingleton<CircularBuffer<SystemReading>>(
+    _ => new CircularBuffer<SystemReading>(capacity: 100));
+builder.Services.AddSingleton<IFanControlService, FanControlService>();
+builder.Services.AddHostedService<SafetyLifecycleService>();    // hooks ApplicationStarted/Stopping
+builder.Services.AddHostedService<MonitoringService>();          // polling loop — starts after all IHostedService.StartAsync complete
 
 var app = builder.Build();
 
