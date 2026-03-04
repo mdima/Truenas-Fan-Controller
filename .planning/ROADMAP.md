@@ -92,11 +92,11 @@ Plans:
   2. The container mounts an SSH private key volume and connects to the TrueNAS host to read hardware data correctly (no privileged mode needed)
   3. docker-compose down triggers automatic fan mode restoration on the remote TrueNAS host before the container stops
   4. The README provides step-by-step instructions covering: enabling SSH on TrueNAS, generating/deploying SSH keys, running the detection utility, configuring the .env file, building and deploying with docker-compose
-**Plans**: TBD
+**Plans:** 2 plans
 
 Plans:
-- [ ] 04-01: Dockerfile (multi-stage build, .NET 10 runtime image, exec-form entrypoint, non-root user)
-- [ ] 04-02: docker-compose.yml, .env.example, README deployment documentation
+- [ ] 04-01-PLAN.md — Dockerfile corrections (port 8080, remove USER), compose.yaml (restart, logging, grace period), Program.cs UseHttpsRedirection removal, .gitignore
+- [ ] 04-02-PLAN.md — .env.example documentation update and README.md deployment guide
 
 ## Progress
 
