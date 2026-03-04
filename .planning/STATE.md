@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: planning
-stopped_at: Completed 03-blazor-dashboard 03-02-PLAN.md
-last_updated: "2026-03-04T16:31:51.221Z"
+stopped_at: Completed 03-blazor-dashboard 03-03-PLAN.md
+last_updated: "2026-03-04T16:54:52.840Z"
 last_activity: "2026-03-03 — Roadmap revised: removed API layer, added Services and Data Layer phase, charts and restore button moved to Blazor Dashboard phase. All 28 requirements mapped."
 progress:
   total_phases: 5
-  completed_phases: 3
+  completed_phases: 4
   total_plans: 10
-  completed_plans: 9
+  completed_plans: 10
   percent: 0
 ---
 
@@ -59,6 +59,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 02.1-ssh-hardware-layer P02 | 6 | 2 tasks | 7 files |
 | Phase 03-blazor-dashboard P01 | 7 | 3 tasks | 20 files |
 | Phase 03-blazor-dashboard P02 | 10 | 2 tasks | 5 files |
+| Phase 03-blazor-dashboard P03 | 25 | 1 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -97,6 +98,9 @@ Recent decisions affecting current work:
 - [Phase 03-blazor-dashboard]: svg:text used instead of plain <text> in SparklineChart — Blazor Razor parser intercepts <text> as special directive
 - [Phase 03-blazor-dashboard]: CultureInfo.InvariantCulture added to ToString(F1) in Index.razor — locale-sensitive formatting produced commas instead of periods
 - [Phase 03-blazor-dashboard]: StatsUpdateTests use buffer pre-loading not async event firing — bUnit async void + InvokeAsync timing limitation prevents WaitForAssertion from observing renders
+- [Phase 03-blazor-dashboard]: _sliderValue and _lastReadPwm kept separate — slider position must not be overwritten by incoming readings while user is dragging (race condition prevention)
+- [Phase 03-blazor-dashboard]: CancellationTokenSource cancel-and-restart debounce pattern: cancel previous CTS, dispose it, create new CTS, await Task.Delay(500, ct) — OperationCanceledException is swallowed silently
+- [Phase 03-blazor-dashboard]: Visual verification deferred to UAT — user approved checkpoint without live TrueNAS SSH key; will test via /gsd:verify-work 3
 
 ### Roadmap Evolution
 
@@ -114,6 +118,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-04T16:31:51.216Z
-Stopped at: Completed 03-blazor-dashboard 03-02-PLAN.md
+Last session: 2026-03-04T16:54:52.835Z
+Stopped at: Completed 03-blazor-dashboard 03-03-PLAN.md
 Resume file: None
