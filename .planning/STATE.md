@@ -4,7 +4,7 @@ milestone: v1.0
 milestone_name: milestone
 status: planning
 stopped_at: Completed 04-docker-deployment 04-02-PLAN.md
-last_updated: "2026-03-04T17:29:52.534Z"
+last_updated: "2026-03-04T17:33:17.490Z"
 last_activity: "2026-03-03 — Roadmap revised: removed API layer, added Services and Data Layer phase, charts and restore button moved to Blazor Dashboard phase. All 28 requirements mapped."
 progress:
   total_phases: 5
