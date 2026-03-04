@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: planning
-stopped_at: Completed 02-services-and-data-layer 02-02-PLAN.md
-last_updated: "2026-03-04T11:37:38.843Z"
+stopped_at: Completed 02-services-and-data-layer 02-03-PLAN.md
+last_updated: "2026-03-04T11:42:36.947Z"
 last_activity: "2026-03-03 — Roadmap revised: removed API layer, added Services and Data Layer phase, charts and restore button moved to Blazor Dashboard phase. All 28 requirements mapped."
 progress:
   total_phases: 4
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 5
-  completed_plans: 4
+  completed_plans: 5
   percent: 0
 ---
 
@@ -54,6 +54,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 01-hardware-foundation P02 | 2 | 2 tasks | 3 files |
 | Phase 02-services-and-data-layer P01 | 3 | 2 tasks | 5 files |
 | Phase 02-services-and-data-layer P02 | 2 | 2 tasks | 6 files |
+| Phase 02-services-and-data-layer P03 | 3 | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -78,6 +79,10 @@ Recent decisions affecting current work:
 - [Phase 02-services-and-data-layer]: SafetyLifecycleService uses IHostedService not BackgroundService — no loop, lifecycle callbacks only
 - [Phase 02-services-and-data-layer]: .GetAwaiter().GetResult() used in Register() callbacks — async lambda in Register is async void (dangerous)
 - [Phase 02-services-and-data-layer]: Shutdown write failure is best-effort: log LogError but never rethrow from ApplicationStopping handler
+- [Phase 02-services-and-data-layer]: MonitoringService uses PeriodicTimer(3s) not Task.Delay - cleaner cancellation semantics per research
+- [Phase 02-services-and-data-layer]: SampleAsync is internal + InternalsVisibleTo to allow direct unit test calls without hosting overhead
+- [Phase 02-services-and-data-layer]: ReadCpuUsageAsync is protected virtual - TestableMonitoringService overrides it to avoid /proc/stat on Windows dev machines
+- [Phase 02-services-and-data-layer]: First /proc/stat read returns 0.0 - no previous delta available, state stored for next cycle
 
 ### Pending Todos
 
@@ -91,6 +96,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-04T11:37:30.951Z
-Stopped at: Completed 02-services-and-data-layer 02-02-PLAN.md
+Last session: 2026-03-04T11:42:36.943Z
+Stopped at: Completed 02-services-and-data-layer 02-03-PLAN.md
 Resume file: None

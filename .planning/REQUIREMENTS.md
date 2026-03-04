@@ -47,7 +47,7 @@ Requirements for initial release. Each maps to roadmap phases.
 ### Data
 
 - [x] **DATA-01**: An in-memory circular buffer stores the last 5 minutes of readings (~100 data points at 3s intervals)
-- [ ] **DATA-02**: Chart data is populated from the circular buffer and pushed to connected clients via SignalR
+- [x] **DATA-02**: Chart data is populated from the circular buffer and pushed to connected clients via SignalR
 
 ### Deployment
 
@@ -112,7 +112,7 @@ Deferred to future release. Tracked but not in current roadmap.
 | UI-03 | Phase 3 | Pending |
 | UI-04 | Phase 3 | Pending |
 | DATA-01 | Phase 2 | Complete |
-| DATA-02 | Phase 2 | Pending |
+| DATA-02 | Phase 2 | Complete |
 | DEP-01 | Phase 4 | Pending |
 | DEP-02 | Phase 4 | Pending |
 | DEP-03 | Phase 4 | Pending |

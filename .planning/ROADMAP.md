@@ -13,7 +13,7 @@ Build a .NET 10 + Blazor Server fan control dashboard for a QNAP TS-469L running
 Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Hardware Foundation** - Hardware abstraction layer and path detection utility proven against live sysfs (completed 2026-03-03)
-- [ ] **Phase 2: Services and Data Layer** - Fan control service, safety lifecycle, background monitoring service, and in-memory circular buffer
+- [x] **Phase 2: Services and Data Layer** - Fan control service, safety lifecycle, background monitoring service, and in-memory circular buffer (completed 2026-03-04)
 - [ ] **Phase 3: Blazor Dashboard** - Single-page Blazor Server dashboard with SignalR real-time push, sparkline charts, and fan control UI
 - [ ] **Phase 4: Docker Deployment** - Docker packaging, compose configuration, and deployment documentation
 
@@ -45,7 +45,7 @@ Plans:
   4. The circular buffer holds approximately 100 data points (5 minutes at 3-second intervals) and discards the oldest entry when full
   5. Calling the fan control service with a PWM value below 30 writes 30 (floor enforced), and a value above 255 is rejected with a validation error
   6. Every fan speed change is recorded to stdout with a timestamp in the application log
-**Plans:** 2/3 plans executed
+**Plans:** 3/3 plans complete
 
 Plans:
 - [ ] 02-01-PLAN.md — Test infrastructure, SystemReading record, and CircularBuffer with TDD tests
@@ -95,6 +95,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Hardware Foundation | 2/2 | Complete   | 2026-03-03 |
-| 2. Services and Data Layer | 2/3 | In Progress|  |
+| 2. Services and Data Layer | 3/3 | Complete   | 2026-03-04 |
 | 3. Blazor Dashboard | 0/4 | Not started | - |
 | 4. Docker Deployment | 0/2 | Not started | - |
