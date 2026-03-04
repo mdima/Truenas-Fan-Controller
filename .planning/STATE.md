@@ -4,7 +4,7 @@ milestone: v1.0
 milestone_name: milestone
 status: planning
 stopped_at: Completed 02-services-and-data-layer 02-03-PLAN.md
-last_updated: "2026-03-04T11:42:36.947Z"
+last_updated: "2026-03-04T11:47:19.294Z"
 last_activity: "2026-03-03 — Roadmap revised: removed API layer, added Services and Data Layer phase, charts and restore button moved to Blazor Dashboard phase. All 28 requirements mapped."
 progress:
   total_phases: 4

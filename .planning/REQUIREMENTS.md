@@ -22,7 +22,7 @@ Requirements for initial release. Each maps to roadmap phases.
 - [x] **FAN-01**: User can set fan speed via a PWM slider (range 0-255) with debounced auto-apply (~500ms)
 - [x] **FAN-02**: Server enforces a minimum fan speed floor (default PWM 30) — values below the floor are clamped
 - [ ] **FAN-03**: UI displays a warning banner when fan speed is set below PWM 40
-- [x] **FAN-04**: Server rejects PWM values outside 0-255 range with a validation error
+- [x] **FAN-04**: Server clamps PWM values to valid range (floor 30, ceiling 255)
 
 ### Safety
 

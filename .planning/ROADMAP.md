@@ -43,7 +43,7 @@ Plans:
   2. On application shutdown (SIGTERM / docker stop), fan control is restored to automatic mode (pwm1_enable=2) before the process exits
   3. A background service samples CPU temperature, CPU usage, and fan RPM every 2-3 seconds and writes each reading into the circular buffer
   4. The circular buffer holds approximately 100 data points (5 minutes at 3-second intervals) and discards the oldest entry when full
-  5. Calling the fan control service with a PWM value below 30 writes 30 (floor enforced), and a value above 255 is rejected with a validation error
+  5. Calling the fan control service with a PWM value below 30 writes 30 (floor enforced), and a value above 255 is clamped to 255
   6. Every fan speed change is recorded to stdout with a timestamp in the application log
 **Plans:** 3/3 plans complete
 
