@@ -1,14 +1,20 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using NasFanController.Infrastructure;
+using System.Net.Sockets;
 
 namespace NasFanController.Hardware;
 
 /// <summary>
-/// Hosted service that probes all configured sysfs paths at startup.
-/// If any required path is missing or unreadable, all errors are collected and
-/// reported together in a single diagnostic block, then the application is stopped
-/// before Kestrel accepts any requests (fail-fast).
+/// Hosted service that checks SSH connectivity FIRST, then probes all configured sysfs paths
+/// at startup on the remote TrueNAS host. If SSH fails or any required path is missing or
+/// unreadable, all errors are collected and reported together in a single diagnostic block,
+/// then the application is stopped before Kestrel accepts any requests (fail-fast).
+///
+/// Validation order:
+///   1. SSH connectivity — actionable error messages for key missing, auth failed, connection refused
+///   2. Remote sysfs path probing — TempInputPath, FanInputPath, PwmPath (required); PwmEnablePath (optional)
 ///
 /// pwm1_enable is treated as optional: if configured but absent, a warning is logged
 /// and the application continues normally (PWM writes still work without mode control).
@@ -16,24 +22,71 @@ namespace NasFanController.Hardware;
 public class HardwareStartupValidator : IHostedService
 {
     private readonly HardwareOptions _options;
+    private readonly SshOptions _sshOptions;
     private readonly IHostApplicationLifetime _lifetime;
     private readonly ILogger<HardwareStartupValidator> _logger;
     private readonly ISysfsReader _sysfs;
+    private readonly ISshConnectionManager _ssh;
 
     public HardwareStartupValidator(
         IOptions<HardwareOptions> options,
         IHostApplicationLifetime lifetime,
         ILogger<HardwareStartupValidator> logger,
-        ISysfsReader sysfs)
+        ISysfsReader sysfs,
+        ISshConnectionManager ssh,
+        IOptions<SshOptions> sshOptions)
     {
-        _options = options.Value;
-        _lifetime = lifetime;
-        _logger = logger;
-        _sysfs = sysfs;
+        _options    = options.Value;
+        _sshOptions = sshOptions.Value;
+        _lifetime   = lifetime;
+        _logger     = logger;
+        _sysfs      = sysfs;
+        _ssh        = ssh;
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        // --- Step 1: Check SSH connectivity FIRST ---
+        // The app cannot function without a valid SSH connection to the remote TrueNAS host.
+        // All sysfs operations go through SSH, so we fail-fast here with actionable messages.
+        try
+        {
+            await _ssh.ConnectAsync(cancellationToken);
+        }
+        catch (FileNotFoundException)
+        {
+            _logger.LogError(
+                "SSH key file not found at '{KeyPath}'.",
+                _sshOptions.KeyPath);
+            _logger.LogError(
+                "Generate a key: ssh-keygen -t ed25519 -f ~/.ssh/truenas_key");
+            _logger.LogError(
+                "Copy to TrueNAS: ssh-copy-id -i ~/.ssh/truenas_key.pub user@host");
+            _logger.LogError(
+                "Mount in Docker: - ~/.ssh/truenas_key:/app/ssh/key:ro");
+            _lifetime.StopApplication();
+            return;
+        }
+        catch (Renci.SshNet.Common.SshAuthenticationException)
+        {
+            _logger.LogError(
+                "SSH authentication failed. Verify username '{Username}' and key at '{KeyPath}' are correct.",
+                _sshOptions.Username,
+                _sshOptions.KeyPath);
+            _lifetime.StopApplication();
+            return;
+        }
+        catch (SocketException)
+        {
+            _logger.LogError(
+                "SSH connection refused to {Host}:{Port}. Verify TrueNAS is reachable and SSH service is enabled.",
+                _sshOptions.Host,
+                _sshOptions.Port);
+            _lifetime.StopApplication();
+            return;
+        }
+
+        // --- Step 2: Probe remote sysfs paths ---
         var errors = new List<string>();
 
         // --- Probe TempInputPath (required) ---
@@ -73,7 +126,7 @@ public class HardwareStartupValidator : IHostedService
                 _logger.LogError("  {Error}", error);
             }
             _logger.LogError(
-                "Run 'dotnet run -- --detect' to discover available paths, then update your .env file.");
+                "Ensure SSH is configured correctly, then run '--detect' to discover available paths and update your .env file.");
 
             _lifetime.StopApplication();
             return;
