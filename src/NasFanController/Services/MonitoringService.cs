@@ -103,12 +103,12 @@ public class MonitoringService : BackgroundService
     /// </summary>
     protected virtual async Task<double> ReadCpuUsageAsync(CancellationToken ct)
     {
-        // Read the first line of /proc/stat
+        // Read the first line of /proc/stat via SSH (remote host)
         // Format: cpu  user nice system idle iowait irq softirq steal guest guest_nice
         string line;
         try
         {
-            line = await File.ReadAllTextAsync("/proc/stat", ct);
+            line = await _sysfs.ReadAsync("/proc/stat", ct);
         }
         catch (Exception ex)
         {
