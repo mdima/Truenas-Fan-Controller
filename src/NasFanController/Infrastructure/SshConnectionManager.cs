@@ -1,0 +1,146 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using NasFanController.Hardware;
+using Renci.SshNet;
+
+namespace NasFanController.Infrastructure;
+
+/// <summary>
+/// Persistent SSH connection with exponential backoff reconnection.
+/// Thread-safe command execution via SemaphoreSlim.
+/// </summary>
+public sealed class SshConnectionManager : ISshConnectionManager
+{
+    private readonly SshOptions _options;
+    private readonly ILogger<SshConnectionManager> _logger;
+    private readonly ISshClientAdapter? _injectedAdapter; // for testing
+
+    private ISshClientAdapter? _client;
+    private readonly SemaphoreSlim _semaphore = new(1, 1);
+    private volatile bool _isConnected;
+
+    /// <summary>
+    /// Production constructor — creates its own SshClient on ConnectAsync.
+    /// </summary>
+    public SshConnectionManager(IOptions<SshOptions> options, ILogger<SshConnectionManager> logger)
+        : this(options, logger, null)
+    {
+    }
+
+    /// <summary>
+    /// Testable constructor — accepts an injected adapter.
+    /// </summary>
+    internal SshConnectionManager(IOptions<SshOptions> options, ILogger<SshConnectionManager> logger, ISshClientAdapter? adapter)
+    {
+        _options = options.Value;
+        _logger = logger;
+        _injectedAdapter = adapter;
+    }
+
+    /// <inheritdoc/>
+    public bool IsConnected => _isConnected;
+
+    /// <inheritdoc/>
+    public async Task ConnectAsync(CancellationToken ct = default)
+    {
+        // Dispose any previous client
+        _client?.Dispose();
+
+        ISshClientAdapter adapter;
+        if (_injectedAdapter is not null)
+        {
+            adapter = _injectedAdapter;
+        }
+        else
+        {
+            // Production: build SSH.NET client with private key auth
+            var keyFile = new PrivateKeyFile(_options.KeyPath);
+            var authMethod = new PrivateKeyAuthenticationMethod(_options.Username, keyFile);
+            var connInfo = new Renci.SshNet.ConnectionInfo(_options.Host, _options.Port, _options.Username, authMethod);
+            adapter = new RenciSshClientAdapter(new SshClient(connInfo));
+        }
+
+        _client = adapter;
+
+        // IMPORTANT: set keep-alive BEFORE calling Connect()
+        _client.SetKeepAliveInterval(TimeSpan.FromSeconds(30));
+        _client.ErrorOccurred += OnErrorOccurred;
+
+        await Task.Run(() => _client.Connect(), ct);
+        _isConnected = true;
+
+        _logger.LogInformation("SSH connected to {Host}:{Port} as {Username}", _options.Host, _options.Port, _options.Username);
+    }
+
+    /// <inheritdoc/>
+    public async Task<string> RunCommandAsync(string command, CancellationToken ct = default)
+    {
+        if (!_isConnected)
+            throw new InvalidOperationException("SSH disconnected — command rejected.");
+
+        await _semaphore.WaitAsync(ct);
+        try
+        {
+            var (exitStatus, result, error) = await Task.Run(() => _client!.RunCommand(command), ct);
+
+            if (exitStatus != 0)
+                throw new InvalidOperationException(
+                    $"SSH command failed (exit {exitStatus}): {command}\n{error}");
+
+            return result.Trim();
+        }
+        finally
+        {
+            _semaphore.Release();
+        }
+    }
+
+    /// <summary>
+    /// Computes exponential backoff delay sequence for testing and internal use.
+    /// Starts at 2s, doubles each attempt, capped at 30s.
+    /// </summary>
+    public static IEnumerable<TimeSpan> ComputeBackoffDelays(int count)
+    {
+        var delay = 2;
+        for (int i = 0; i < count; i++)
+        {
+            yield return TimeSpan.FromSeconds(Math.Min(delay, 30));
+            delay *= 2;
+        }
+    }
+
+    private void OnErrorOccurred(object? sender, Exception ex)
+    {
+        _isConnected = false;
+        _logger.LogWarning(ex, "SSH connection error — scheduling reconnect");
+        _ = ReconnectWithBackoffAsync();
+    }
+
+    private async Task ReconnectWithBackoffAsync()
+    {
+        var delay = TimeSpan.FromSeconds(2);
+        while (!_isConnected)
+        {
+            await Task.Delay(delay);
+            try
+            {
+                await ConnectAsync();
+                _logger.LogInformation("SSH reconnected successfully");
+                return;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "SSH reconnect attempt failed; retrying in {Delay}", delay);
+                var nextSeconds = Math.Min(delay.TotalSeconds * 2, 30);
+                delay = TimeSpan.FromSeconds(nextSeconds);
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        _client?.Dispose();
+        _semaphore.Dispose();
+    }
+}
