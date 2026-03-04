@@ -57,10 +57,10 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Deployment
 
-- [ ] **DEP-01**: Application runs as a Docker container using .NET 10 runtime image
-- [ ] **DEP-02**: docker-compose.yml runs container as privileged with /sys/class/hwmon and /sys/class/thermal mounted
-- [ ] **DEP-03**: Container exposes port 8080 and restarts unless stopped
-- [ ] **DEP-04**: README documents how to run the detection utility, configure .env, build and deploy with docker-compose
+- [x] **DEP-01**: Application runs as a Docker container using .NET 10 runtime image
+- [x] **DEP-02**: docker-compose.yml runs container as privileged with /sys/class/hwmon and /sys/class/thermal mounted
+- [x] **DEP-03**: Container exposes port 8080 and restarts unless stopped
+- [x] **DEP-04**: README documents how to run the detection utility, configure .env, build and deploy with docker-compose
 
 ## v2 Requirements
 
@@ -119,13 +119,13 @@ Deferred to future release. Tracked but not in current roadmap.
 | UI-04 | Phase 3 | Complete |
 | DATA-01 | Phase 2 | Complete |
 | DATA-02 | Phase 2 | Complete |
-| DEP-01 | Phase 4 | Pending |
-| DEP-02 | Phase 4 | Pending |
-| DEP-03 | Phase 4 | Pending |
+| DEP-01 | Phase 4 | Complete |
+| DEP-02 | Phase 4 | Complete |
+| DEP-03 | Phase 4 | Complete |
 | SSH-01 | Phase 2.1 | Complete |
 | SSH-02 | Phase 2.1 | Complete |
 | SSH-03 | Phase 2.1 | Complete |
-| DEP-04 | Phase 4 | Pending |
+| DEP-04 | Phase 4 | Complete |
 
 **Coverage:**
 - v1 requirements: 31 total

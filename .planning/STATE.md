@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: planning
-stopped_at: Phase 4 context gathered
-last_updated: "2026-03-04T17:10:50.907Z"
+stopped_at: Completed 04-docker-deployment 04-02-PLAN.md
+last_updated: "2026-03-04T17:29:52.534Z"
 last_activity: "2026-03-03 — Roadmap revised: removed API layer, added Services and Data Layer phase, charts and restore button moved to Blazor Dashboard phase. All 28 requirements mapped."
 progress:
   total_phases: 5
-  completed_phases: 4
-  total_plans: 10
-  completed_plans: 10
+  completed_phases: 5
+  total_plans: 12
+  completed_plans: 12
   percent: 0
 ---
 
@@ -60,6 +60,8 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 03-blazor-dashboard P01 | 7 | 3 tasks | 20 files |
 | Phase 03-blazor-dashboard P02 | 10 | 2 tasks | 5 files |
 | Phase 03-blazor-dashboard P03 | 25 | 1 tasks | 5 files |
+| Phase 04-docker-deployment P01 | 7 | 2 tasks | 6 files |
+| Phase 04-docker-deployment P02 | 2 | 2 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -101,6 +103,12 @@ Recent decisions affecting current work:
 - [Phase 03-blazor-dashboard]: _sliderValue and _lastReadPwm kept separate — slider position must not be overwritten by incoming readings while user is dragging (race condition prevention)
 - [Phase 03-blazor-dashboard]: CancellationTokenSource cancel-and-restart debounce pattern: cancel previous CTS, dispose it, create new CTS, await Task.Delay(500, ct) — OperationCanceledException is swallowed silently
 - [Phase 03-blazor-dashboard]: Visual verification deferred to UAT — user approved checkpoint without live TrueNAS SSH key; will test via /gsd:verify-work 3
+- [Phase 04-docker-deployment]: Port 8080 locked: EXPOSE 8080 in Dockerfile and 8080:8080 in compose.yaml — HTTP-only homelab container deployment
+- [Phase 04-docker-deployment]: No USER directive in Dockerfile: run as root per locked homelab-only trusted-LAN decision
+- [Phase 04-docker-deployment]: UseHttpsRedirection removed from Program.cs: HTTP-only container, no TLS termination, eliminates log noise
+- [Phase 04-docker-deployment]: stop_grace_period 30s and json-file logging with max-size/max-file limits locked in compose.yaml
+- [Phase 04-docker-deployment]: README uses docker compose v2 syntax throughout (never docker-compose v1)
+- [Phase 04-docker-deployment]: .env.example header updated to reference docker compose run --rm nasfancontroller --detect
 
 ### Roadmap Evolution
 
@@ -118,6 +126,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-04T17:10:50.901Z
-Stopped at: Phase 4 context gathered
-Resume file: .planning/phases/04-docker-deployment/04-CONTEXT.md
+Last session: 2026-03-04T17:29:52.529Z
+Stopped at: Completed 04-docker-deployment 04-02-PLAN.md
+Resume file: None

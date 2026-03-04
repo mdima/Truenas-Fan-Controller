@@ -15,7 +15,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 1: Hardware Foundation** - Hardware abstraction layer and path detection utility proven against live sysfs (completed 2026-03-03)
 - [x] **Phase 2: Services and Data Layer** - Fan control service, safety lifecycle, background monitoring service, and in-memory circular buffer (completed 2026-03-04)
 - [ ] **Phase 3: Blazor Dashboard** - Single-page Blazor Server dashboard with SignalR real-time push, sparkline charts, and fan control UI
-- [ ] **Phase 4: Docker Deployment** - Docker packaging, compose configuration, and deployment documentation
+- [x] **Phase 4: Docker Deployment** - Docker packaging, compose configuration, and deployment documentation (completed 2026-03-04)
 
 ## Phase Details
 
@@ -92,7 +92,7 @@ Plans:
   2. The container mounts an SSH private key volume and connects to the TrueNAS host to read hardware data correctly (no privileged mode needed)
   3. docker-compose down triggers automatic fan mode restoration on the remote TrueNAS host before the container stops
   4. The README provides step-by-step instructions covering: enabling SSH on TrueNAS, generating/deploying SSH keys, running the detection utility, configuring the .env file, building and deploying with docker-compose
-**Plans:** 2 plans
+**Plans:** 2/2 plans complete
 
 Plans:
 - [ ] 04-01-PLAN.md — Dockerfile corrections (port 8080, remove USER), compose.yaml (restart, logging, grace period), Program.cs UseHttpsRedirection removal, .gitignore
@@ -109,4 +109,4 @@ Phases execute in numeric order: 1 → 2 → 2.1 → 3 → 4
 | 2. Services and Data Layer | 3/3 | Complete   | 2026-03-04 |
 | 2.1. SSH Hardware Layer (INSERTED) | 0/2 | Not started | - |
 | 3. Blazor Dashboard | 0/4 | Not started | - |
-| 4. Docker Deployment | 0/2 | Not started | - |
+| 4. Docker Deployment | 2/2 | Complete   | 2026-03-04 |
