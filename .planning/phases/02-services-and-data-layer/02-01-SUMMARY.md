@@ -122,3 +122,16 @@ None - no external service configuration required.
 ---
 *Phase: 02-services-and-data-layer*
 *Completed: 2026-03-04*
+
+## Self-Check: PASSED
+
+All files exist and all commits verified:
+- FOUND: tests/NasFanController.Tests/NasFanController.Tests.csproj
+- FOUND: tests/NasFanController.Tests/GlobalUsings.cs
+- FOUND: src/NasFanController/Data/SystemReading.cs
+- FOUND: src/NasFanController/Data/CircularBuffer.cs
+- FOUND: tests/NasFanController.Tests/Data/CircularBufferTests.cs
+- FOUND: .planning/phases/02-services-and-data-layer/02-01-SUMMARY.md
+- FOUND commit: 21a65be (feat: create xUnit test project and SystemReading record)
+- FOUND commit: c8d14a5 (test: add failing CircularBuffer tests)
+- FOUND commit: d92bc0f (feat: implement CircularBuffer ring buffer)
