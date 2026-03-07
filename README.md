@@ -23,7 +23,7 @@ Create a `compose.yaml` file with the following content:
 services:
   nasfancontroller:
     container_name: nasfancontroller
-    image: michele73/nasfancontroller:latest
+    image: michele73/truenas-fan-controller:latest
     ports:
       - "8080:8080"
     environment:
