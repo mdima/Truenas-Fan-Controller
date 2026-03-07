@@ -3,7 +3,7 @@
 A Blazor Server web app that reads temperature and fan speed from a TrueNAS host over SSH and lets you control fan PWM from any browser on your LAN.
 This application was completely built from Claude.ai, this is a test project to see how well it can generate a complete, working application with detailed documentation and troubleshooting steps.
 
-<!-- TODO: Add screenshot of dashboard -->
+![Dashboard Screenshot](screenshot.png)
 
 ---
 
