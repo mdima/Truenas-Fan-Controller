@@ -9,8 +9,6 @@ services:
       - "8080:8080"
     env_file:
       - .env
-    volumes:
-      - ~/.ssh/truenas_key:/app/ssh/key:ro
     user: root
     restart: unless-stopped
     stop_grace_period: 30s

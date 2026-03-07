@@ -1,5 +1,29 @@
 /* TrueNAS SCALE-inspired dark theme for NAS Fan Controller */
 
+/* Error banner */
+.error-banner {
+    background: rgba(255, 107, 107, 0.15);
+    border: 1px solid #ff6b6b;
+    border-radius: 8px;
+    padding: 1.2rem 1.5rem;
+    margin: 1rem auto;
+    max-width: 600px;
+}
+
+.error-title {
+    color: #ff6b6b;
+    font-size: 1.1rem;
+    font-weight: 600;
+    margin-bottom: 0.5rem;
+}
+
+.error-detail {
+    color: #e8eaf0;
+    font-size: 0.9rem;
+    white-space: pre-line;
+    line-height: 1.5;
+}
+
 :root {
     --bg-primary: #1a1d23;
     --bg-card: #242832;

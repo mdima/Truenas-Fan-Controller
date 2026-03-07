@@ -325,7 +325,7 @@ public static class HwmonDetector
         Console.WriteLine($"SSH__Host={sshHost}");
         Console.WriteLine($"SSH__Port={sshPort}");
         Console.WriteLine($"SSH__Username={sshUsername}");
-        Console.WriteLine($"SSH__KeyPath=/app/ssh/key");
+        Console.WriteLine($"SSH__Password=<your-password>");
         Console.WriteLine();
 
         // Hardware path variables

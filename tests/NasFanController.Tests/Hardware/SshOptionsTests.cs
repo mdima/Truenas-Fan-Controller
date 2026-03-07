@@ -16,7 +16,7 @@ public class SshOptionsTests
     [Fact]
     public void Host_IsRequired_EmptyStringFailsValidation()
     {
-        var options = new SshOptions { Host = "", Username = "admin", KeyPath = "/app/ssh/key" };
+        var options = new SshOptions { Host = "", Username = "admin", Password = "secret" };
 
         var results = Validate(options);
 
@@ -26,7 +26,7 @@ public class SshOptionsTests
     [Fact]
     public void Username_IsRequired_EmptyStringFailsValidation()
     {
-        var options = new SshOptions { Host = "192.168.1.1", Username = "", KeyPath = "/app/ssh/key" };
+        var options = new SshOptions { Host = "192.168.1.1", Username = "", Password = "secret" };
 
         var results = Validate(options);
 
@@ -34,19 +34,19 @@ public class SshOptionsTests
     }
 
     [Fact]
-    public void KeyPath_IsRequired_EmptyStringFailsValidation()
+    public void Password_IsRequired_EmptyStringFailsValidation()
     {
-        var options = new SshOptions { Host = "192.168.1.1", Username = "admin", KeyPath = "" };
+        var options = new SshOptions { Host = "192.168.1.1", Username = "admin", Password = "" };
 
         var results = Validate(options);
 
-        Assert.Contains(results, r => r.MemberNames.Contains(nameof(SshOptions.KeyPath)));
+        Assert.Contains(results, r => r.MemberNames.Contains(nameof(SshOptions.Password)));
     }
 
     [Fact]
     public void Port_DefaultsTo22_WhenNotSet()
     {
-        var options = new SshOptions { Host = "192.168.1.1", Username = "admin", KeyPath = "/app/ssh/key" };
+        var options = new SshOptions { Host = "192.168.1.1", Username = "admin", Password = "secret" };
 
         Assert.Equal(22, options.Port);
     }
@@ -54,7 +54,7 @@ public class SshOptionsTests
     [Fact]
     public void ValidOptions_PassValidation()
     {
-        var options = new SshOptions { Host = "192.168.1.1", Username = "admin", KeyPath = "/app/ssh/key" };
+        var options = new SshOptions { Host = "192.168.1.1", Username = "admin", Password = "secret" };
 
         var results = Validate(options);
 

@@ -24,7 +24,13 @@ public sealed class SshSysfsReader : ISysfsReader
         if (!_ssh.IsConnected)
             throw new InvalidOperationException("SSH disconnected -- cannot read sysfs");
 
-        return await _ssh.RunCommandAsync($"cat {path}", ct);
+        // Support "cmd:<command>" prefix to run an arbitrary shell command
+        // instead of reading a sysfs file. Used for midclt-based readings.
+        var command = path.StartsWith("cmd:", StringComparison.Ordinal)
+            ? path[4..]
+            : $"cat {path}";
+
+        return await _ssh.RunCommandAsync(command, ct);
     }
 
     /// <inheritdoc/>
@@ -48,6 +54,10 @@ public sealed class SshSysfsReader : ISysfsReader
     {
         if (!_ssh.IsConnected)
             return false;
+
+        // cmd: paths are validated by running the command, not by file existence
+        if (path.StartsWith("cmd:", StringComparison.Ordinal))
+            return true;
 
         try
         {

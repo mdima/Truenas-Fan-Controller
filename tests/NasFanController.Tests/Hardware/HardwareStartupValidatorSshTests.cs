@@ -5,15 +5,11 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using NasFanController.Hardware;
 using NasFanController.Infrastructure;
+using NasFanController.Services;
 using System.Net.Sockets;
 
 namespace NasFanController.Tests.Hardware;
 
-/// <summary>
-/// Verifies that HardwareStartupValidator checks SSH connectivity FIRST,
-/// before probing any sysfs paths. Also validates actionable error messages
-/// for SSH failure modes.
-/// </summary>
 public class HardwareStartupValidatorSshTests
 {
     private readonly ISshConnectionManager _ssh;
@@ -22,13 +18,14 @@ public class HardwareStartupValidatorSshTests
     private readonly ILogger<HardwareStartupValidator> _logger;
     private readonly IOptions<HardwareOptions> _hardwareOptions;
     private readonly IOptions<SshOptions> _sshOptions;
+    private readonly StartupStatus _startupStatus;
 
     private const string TempPath   = "/sys/class/hwmon/hwmon0/temp1_input";
     private const string FanPath    = "/sys/class/hwmon/hwmon0/fan1_input";
     private const string PwmPath    = "/sys/class/hwmon/hwmon0/pwm1";
     private const string SshHost    = "truenas.local";
     private const int    SshPort    = 22;
-    private const string SshKeyPath = "/app/ssh/key";
+    private const string SshPassword = "secret";
 
     public HardwareStartupValidatorSshTests()
     {
@@ -36,6 +33,7 @@ public class HardwareStartupValidatorSshTests
         _sysfs    = Substitute.For<ISysfsReader>();
         _lifetime = Substitute.For<IHostApplicationLifetime>();
         _logger   = Substitute.For<ILogger<HardwareStartupValidator>>();
+        _startupStatus = new StartupStatus();
 
         _hardwareOptions = Options.Create(new HardwareOptions
         {
@@ -49,7 +47,7 @@ public class HardwareStartupValidatorSshTests
             Host     = SshHost,
             Port     = SshPort,
             Username = "root",
-            KeyPath  = SshKeyPath,
+            Password = SshPassword,
         });
 
         // Default: SSH connects successfully
@@ -63,7 +61,7 @@ public class HardwareStartupValidatorSshTests
     }
 
     private HardwareStartupValidator CreateValidator()
-        => new(_hardwareOptions, _lifetime, _logger, _sysfs, _ssh, _sshOptions);
+        => new(_hardwareOptions, _lifetime, _logger, _sysfs, _ssh, _sshOptions, _startupStatus);
 
     // -----------------------------------------------------------------------
     // SSH-first ordering
@@ -72,7 +70,6 @@ public class HardwareStartupValidatorSshTests
     [Fact]
     public async Task StartAsync_CallsConnectAsync_BeforeAnySysfsProbing()
     {
-        // Arrange
         bool connectCalledBeforeSysfs = false;
         bool sysfsCalledBeforeConnect = false;
 
@@ -92,11 +89,8 @@ public class HardwareStartupValidatorSshTests
               });
 
         var sut = CreateValidator();
-
-        // Act
         await sut.StartAsync(CancellationToken.None);
 
-        // Assert — SSH connected before sysfs was probed
         Assert.True(connectCalledBeforeSysfs, "ConnectAsync was not called");
         Assert.False(sysfsCalledBeforeConnect, "sysfs was probed before SSH connected");
     }
@@ -105,30 +99,28 @@ public class HardwareStartupValidatorSshTests
     public async Task StartAsync_WhenSshConnects_ProceedsToProbeSysfs()
     {
         var sut = CreateValidator();
-
         await sut.StartAsync(CancellationToken.None);
 
-        // Sysfs.Exists should have been called (for required paths)
         _sysfs.Received().Exists(TempPath);
         _sysfs.Received().Exists(FanPath);
         _sysfs.Received().Exists(PwmPath);
     }
 
     // -----------------------------------------------------------------------
-    // SSH failure modes — StopApplication called, sysfs NOT probed
+    // SSH failure modes — error reported, sysfs NOT probed
     // -----------------------------------------------------------------------
 
     [Fact]
-    public async Task StartAsync_WhenSocketException_StopsApplication()
+    public async Task StartAsync_WhenSocketException_SetsStartupError()
     {
         _ssh.ConnectAsync(Arg.Any<CancellationToken>())
             .ThrowsAsync(new SocketException());
 
         var sut = CreateValidator();
-
         await sut.StartAsync(CancellationToken.None);
 
-        _lifetime.Received(1).StopApplication();
+        Assert.True(_startupStatus.HasError);
+        Assert.Contains("SSH Connection Failed", _startupStatus.ErrorTitle);
     }
 
     [Fact]
@@ -138,36 +130,22 @@ public class HardwareStartupValidatorSshTests
             .ThrowsAsync(new SocketException());
 
         var sut = CreateValidator();
-
         await sut.StartAsync(CancellationToken.None);
 
         _sysfs.DidNotReceive().Exists(Arg.Any<string>());
     }
 
     [Fact]
-    public async Task StartAsync_WhenFileNotFound_StopsApplication()
-    {
-        _ssh.ConnectAsync(Arg.Any<CancellationToken>())
-            .ThrowsAsync(new FileNotFoundException("Key not found", SshKeyPath));
-
-        var sut = CreateValidator();
-
-        await sut.StartAsync(CancellationToken.None);
-
-        _lifetime.Received(1).StopApplication();
-    }
-
-    [Fact]
-    public async Task StartAsync_WhenSshAuthFailed_StopsApplication()
+    public async Task StartAsync_WhenSshAuthFailed_SetsStartupError()
     {
         _ssh.ConnectAsync(Arg.Any<CancellationToken>())
             .ThrowsAsync(new Renci.SshNet.Common.SshAuthenticationException("auth failed"));
 
         var sut = CreateValidator();
-
         await sut.StartAsync(CancellationToken.None);
 
-        _lifetime.Received(1).StopApplication();
+        Assert.True(_startupStatus.HasError);
+        Assert.Contains("SSH Authentication Failed", _startupStatus.ErrorTitle);
     }
 
     // -----------------------------------------------------------------------
@@ -175,12 +153,11 @@ public class HardwareStartupValidatorSshTests
     // -----------------------------------------------------------------------
 
     [Fact]
-    public async Task StartAsync_WhenAllPathsValid_DoesNotStopApplication()
+    public async Task StartAsync_WhenAllPathsValid_NoStartupError()
     {
         var sut = CreateValidator();
-
         await sut.StartAsync(CancellationToken.None);
 
-        _lifetime.DidNotReceive().StopApplication();
+        Assert.False(_startupStatus.HasError);
     }
 }

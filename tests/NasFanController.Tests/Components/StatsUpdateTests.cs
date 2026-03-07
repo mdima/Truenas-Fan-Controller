@@ -33,6 +33,7 @@ public class StatsUpdateTests : TestContext
         fanControl.GetCurrentPwmAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(128));
         fanControl.SetPwmAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(128));
         Services.AddSingleton(fanControl);
+        Services.AddSingleton(new StartupStatus());
     }
 
     [Fact]

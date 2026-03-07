@@ -11,9 +11,9 @@ namespace NasFanController.Tests.Infrastructure;
 /// </summary>
 public class SshConnectionManagerTests
 {
-    private static IOptions<SshOptions> CreateOptions(string host = "192.168.1.1", string username = "admin", string keyPath = "/tmp/key", int port = 22)
+    private static IOptions<SshOptions> CreateOptions(string host = "192.168.1.1", string username = "admin", string password = "secret", int port = 22)
     {
-        return Options.Create(new SshOptions { Host = host, Username = username, KeyPath = keyPath, Port = port });
+        return Options.Create(new SshOptions { Host = host, Username = username, Password = password, Port = port });
     }
 
     [Fact]

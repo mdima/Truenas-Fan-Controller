@@ -53,11 +53,12 @@ public sealed class SshConnectionManager : ISshConnectionManager
         }
         else
         {
-            // Production: build SSH.NET client with private key auth
-            var keyFile = new PrivateKeyFile(_options.KeyPath);
-            var authMethod = new PrivateKeyAuthenticationMethod(_options.Username, keyFile);
+            // Production: build SSH.NET client with password auth
+            var authMethod = new PasswordAuthenticationMethod(_options.Username, _options.Password);
             var connInfo = new Renci.SshNet.ConnectionInfo(_options.Host, _options.Port, _options.Username, authMethod);
-            adapter = new RenciSshClientAdapter(new SshClient(connInfo));
+            var client = new SshClient(connInfo);
+            client.HostKeyReceived += (_, e) => e.CanTrust = true;
+            adapter = new RenciSshClientAdapter(client);
         }
 
         _client = adapter;

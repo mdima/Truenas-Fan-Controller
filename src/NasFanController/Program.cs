@@ -7,6 +7,32 @@ using NasFanController.Hardware;
 using NasFanController.Infrastructure;
 using NasFanController.Services;
 
+// Load .env file if present (development and VS Docker debug).
+// In production Docker, the file won't exist — env vars come from the container runtime.
+// Search multiple candidate paths: AppContext.BaseDirectory, working directory, /app.
+foreach (var candidate in new[]
+{
+    Path.Combine(AppContext.BaseDirectory, ".env"),
+    Path.Combine(Directory.GetCurrentDirectory(), ".env"),
+    "/app/.env",
+})
+{
+    if (!File.Exists(candidate)) continue;
+    foreach (var line in File.ReadAllLines(candidate))
+    {
+        var trimmed = line.Trim();
+        if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith('#'))
+            continue;
+        var idx = trimmed.IndexOf('=');
+        if (idx <= 0)
+            continue;
+        var key = trimmed[..idx].Trim();
+        var value = trimmed[(idx + 1)..].Trim();
+        Environment.SetEnvironmentVariable(key, value);
+    }
+    break; // use the first .env file found
+}
+
 // --detect subcommand: run hardware detection on the remote TrueNAS host via SSH and exit
 // without starting the web host. This must be checked before WebApplication.CreateBuilder
 // so that Kestrel, DI, and HardwareStartupValidator never run.
@@ -16,12 +42,12 @@ if (args.Contains("--detect"))
     var sshHost     = Environment.GetEnvironmentVariable("SSH__Host");
     var sshPort     = Environment.GetEnvironmentVariable("SSH__Port");
     var sshUsername = Environment.GetEnvironmentVariable("SSH__Username");
-    var sshKeyPath  = Environment.GetEnvironmentVariable("SSH__KeyPath");
+    var sshPassword = Environment.GetEnvironmentVariable("SSH__Password");
 
     var missingVars = new List<string>();
     if (string.IsNullOrWhiteSpace(sshHost))     missingVars.Add("SSH__Host");
     if (string.IsNullOrWhiteSpace(sshUsername)) missingVars.Add("SSH__Username");
-    if (string.IsNullOrWhiteSpace(sshKeyPath))  missingVars.Add("SSH__KeyPath");
+    if (string.IsNullOrWhiteSpace(sshPassword)) missingVars.Add("SSH__Password");
 
     if (missingVars.Count > 0)
     {
@@ -35,7 +61,7 @@ if (args.Contains("--detect"))
         Host     = sshHost!,
         Port     = int.TryParse(sshPort, out var p) ? p : 22,
         Username = sshUsername!,
-        KeyPath  = sshKeyPath!,
+        Password = sshPassword!,
     });
 
     using var loggerFactory = LoggerFactory.Create(b => b.AddConsole().SetMinimumLevel(LogLevel.Warning));
@@ -46,17 +72,9 @@ if (args.Contains("--detect"))
     {
         await ssh.ConnectAsync();
     }
-    catch (FileNotFoundException)
-    {
-        Console.Error.WriteLine($"ERROR: SSH key file not found at '{sshKeyPath}'.");
-        Console.Error.WriteLine("Generate a key: ssh-keygen -t ed25519 -f ~/.ssh/truenas_key");
-        Console.Error.WriteLine("Copy to TrueNAS: ssh-copy-id -i ~/.ssh/truenas_key.pub user@host");
-        Console.Error.WriteLine("Mount in Docker: - ~/.ssh/truenas_key:/app/ssh/key:ro");
-        return;
-    }
     catch (Renci.SshNet.Common.SshAuthenticationException)
     {
-        Console.Error.WriteLine("ERROR: SSH authentication failed. Verify username and key are correct.");
+        Console.Error.WriteLine("ERROR: SSH authentication failed. Verify username and password are correct.");
         return;
     }
     catch (System.Net.Sockets.SocketException)
@@ -89,6 +107,9 @@ builder.Services.AddOptions<SshOptions>()
     .Bind(builder.Configuration.GetSection(SshOptions.Section))
     .ValidateDataAnnotations()
     .ValidateOnStart();
+
+// Startup status — shared state for displaying errors in the UI.
+builder.Services.AddSingleton<StartupStatus>();
 
 // SSH connection manager — persistent connection to remote TrueNAS host.
 builder.Services.AddSingleton<ISshConnectionManager, SshConnectionManager>();

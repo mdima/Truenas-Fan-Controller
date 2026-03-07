@@ -27,6 +27,7 @@ public class WarningBannerTests : TestContext
         fanControl.GetCurrentPwmAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(currentPwm));
         fanControl.SetPwmAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(currentPwm));
         Services.AddSingleton(fanControl);
+        Services.AddSingleton(new StartupStatus());
     }
 
     [Fact]

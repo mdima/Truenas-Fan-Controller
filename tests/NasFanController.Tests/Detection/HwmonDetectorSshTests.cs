@@ -95,7 +95,7 @@ public class HwmonDetectorSshTests
         Assert.Contains("SSH__Host=", text);
         Assert.Contains("SSH__Port=", text);
         Assert.Contains("SSH__Username=", text);
-        Assert.Contains("SSH__KeyPath=", text);
+        Assert.Contains("SSH__Password=", text);
     }
 
     // Helper to set up a realistic scenario with one chip containing all capabilities

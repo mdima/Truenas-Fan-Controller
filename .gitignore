@@ -9,6 +9,7 @@ obj/
 
 # Environment secrets
 .env
+appsettings.Development.json
 
 # OS
 Thumbs.db

@@ -4,7 +4,7 @@ namespace NasFanController.Hardware;
 
 /// <summary>
 /// SSH connection configuration. Binds to the "SSH" configuration section
-/// (e.g., SSH__Host, SSH__Port, SSH__Username, SSH__KeyPath environment variables).
+/// (e.g., SSH__Host, SSH__Port, SSH__Username, SSH__Password environment variables).
 /// </summary>
 public class SshOptions
 {
@@ -21,7 +21,7 @@ public class SshOptions
     [Required]
     public string Username { get; set; } = string.Empty;
 
-    /// <summary>Path to the private key file inside the container (e.g., /app/ssh/key).</summary>
+    /// <summary>SSH password for password-based authentication.</summary>
     [Required]
-    public string KeyPath { get; set; } = string.Empty;
+    public string Password { get; set; } = string.Empty;
 }

@@ -31,6 +31,7 @@ public class FanModeTests : TestContext
         _fanControl.RestoreAutoAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         _fanControl.SetManualAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         Services.AddSingleton(_fanControl);
+        Services.AddSingleton(new StartupStatus());
     }
 
     [Fact]

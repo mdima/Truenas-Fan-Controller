@@ -6,6 +6,14 @@
 
 <PageTitle>NAS Fan Controller</PageTitle>
 
+@if (Startup.HasError)
+{
+    <div class="error-banner">
+        <div class="error-title">@Startup.ErrorTitle</div>
+        <div class="error-detail">@Startup.ErrorDetail</div>
+    </div>
+}
+
 <div class="stats-grid">
     <!-- Card 1: CPU Temperature -->
     <div class="stat-card @DimClass">
@@ -96,6 +104,7 @@
     [Inject] private CircularBuffer<SystemReading> Buffer { get; set; } = default!;
     [Inject] private ISshConnectionManager SshManager { get; set; } = default!;
     [Inject] private IFanControlService FanControl { get; set; } = default!;
+    [Inject] private StartupStatus Startup { get; set; } = default!;
 
     private SystemReading? _latest;
     private double[] _tempData = Array.Empty<double>();
