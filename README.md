@@ -15,39 +15,33 @@ This project was made entirely through vibe coding with [Claude](https://claude.
 - Docker Engine 20.10+ with the Compose v2 plugin (`docker compose version` should return v2.x)
 - SSH access to your TrueNAS host (root or a user with sysfs read/write access)
 
-### 2. Create a project directory
+### 2. Create compose.yaml
 
-```bash
-mkdir nasfancontroller && cd nasfancontroller
+Create a `compose.yaml` file with the following content:
+
+```yaml
+services:
+  nasfancontroller:
+    container_name: nasfancontroller
+    image: michele73/nasfancontroller:latest
+    ports:
+      - "8080:8080"
+    environment:
+      - SSH__Host=192.168.1.100            # IP address of your TrueNAS machine
+      - SSH__Port=22
+      - SSH__Username=root
+      - SSH__Password=changeme             # your SSH password
+      - Hardware__TempInputPath=/sys/class/hwmon/hwmon0/temp1_input
+      - Hardware__FanInputPath=/sys/class/hwmon/hwmon0/fan1_input
+      - Hardware__PwmPath=/sys/class/hwmon/hwmon0/pwm1
+      - Hardware__PwmEnablePath=/sys/class/hwmon/hwmon0/pwm1_enable
+    restart: unless-stopped
+    stop_grace_period: 30s
 ```
 
-### 3. Download the configuration files
+Update `SSH__Host`, `SSH__Username`, and `SSH__Password` with your TrueNAS SSH credentials.
 
-Download `compose.yaml` and `.env.example`:
-
-```bash
-curl -LO https://raw.githubusercontent.com/mdima/Truenas-Fan-Controller/main/compose.yaml
-curl -LO https://raw.githubusercontent.com/mdima/Truenas-Fan-Controller/main/.env.example
-```
-
-Or create them manually — see [Configuration Reference](#configuration-reference) below.
-
-### 4. Configure your environment
-
-```bash
-cp .env.example .env
-```
-
-Edit `.env` and set your SSH credentials:
-
-```
-SSH__Host=192.168.1.100       # IP address of your TrueNAS machine
-SSH__Port=22
-SSH__Username=root
-SSH__Password=your-password
-```
-
-### 5. Detect hardware paths
+### 3. Detect hardware paths
 
 Run the built-in detection utility to discover the correct sysfs paths on your TrueNAS host:
 
@@ -55,9 +49,9 @@ Run the built-in detection utility to discover the correct sysfs paths on your T
 docker compose run --rm nasfancontroller --detect
 ```
 
-This connects to TrueNAS over SSH, scans all hwmon chips, and prints the recommended paths. Copy the detected paths into your `.env` file.
+This connects to TrueNAS over SSH, scans all hwmon chips, and prints the recommended paths. Copy the detected paths back into your `compose.yaml` environment variables.
 
-### 6. Run
+### 4. Run
 
 ```bash
 docker compose up -d
@@ -71,7 +65,7 @@ You should see live CPU temperature, CPU usage, fan RPM, and a PWM slider to con
 
 ## Configuration Reference
 
-All configuration is done through environment variables in `.env`. Copy `.env.example` to `.env` as your starting point.
+All configuration is done through environment variables in `compose.yaml`.
 
 | Variable | Required | Description | Default |
 |---|---|---|---|
@@ -116,11 +110,11 @@ docker compose run --rm nasfancontroller --detect
 
 **What it does:**
 
-1. Connects using the SSH credentials from `.env`
+1. Connects using the SSH credentials from the environment variables
 2. Lists all hwmon chips found under `/sys/class/hwmon/`
 3. For each chip, reads the chip name and available inputs (temp, fan, pwm)
 4. Tests sysfs write access on the recommended chip
-5. Prints a ready-to-paste `.env` configuration block
+5. Prints a ready-to-paste configuration block
 
 Re-run `--detect` after a TrueNAS reboot — hwmon numbering can change between reboots.
 
@@ -167,7 +161,7 @@ docker compose up -d
 
 **Fix:**
 1. Verify the SSH service is running on TrueNAS (check the TrueNAS web UI)
-2. Confirm `SSH__Host` in `.env` is the correct IP — prefer IP address over hostname (hostnames may not resolve inside Docker containers)
+2. Confirm `SSH__Host` is the correct IP — prefer IP address over hostname (hostnames may not resolve inside Docker containers)
 3. Confirm `SSH__Port` matches the TrueNAS SSH port (default 22)
 4. Check that your firewall is not blocking port 22
 
@@ -178,7 +172,7 @@ Test manually: `ssh root@<truenas-ip>`
 **Symptoms:** Logs show `Authentication failed`
 
 **Fix:**
-1. Verify `SSH__Username` and `SSH__Password` in `.env` are correct
+1. Verify `SSH__Username` and `SSH__Password` are correct
 2. Test the credentials manually: `ssh root@<truenas-ip>`
 
 ### Wrong hwmon paths
@@ -187,7 +181,7 @@ Test manually: `ssh root@<truenas-ip>`
 
 **Cause:** hwmon chip numbering (hwmon0, hwmon1, ...) is assigned by the kernel at boot and can change after a TrueNAS reboot or kernel/driver update.
 
-**Fix:** Re-run detection and update `.env`:
+**Fix:** Re-run detection and update your environment variables:
 
 ```bash
 docker compose run --rm nasfancontroller --detect
@@ -207,7 +201,7 @@ Hardware__TempInputPath=cmd:midclt call reporting.cpu_temperatures | python3 -c 
 
 **Symptoms:** `docker compose up` fails with `address already in use` on port 8080
 
-**Fix:** Edit `compose.yaml` and change the left side of the port mapping:
+**Fix:** Change the left side of the port mapping in `compose.yaml`:
 
 ```yaml
 ports:

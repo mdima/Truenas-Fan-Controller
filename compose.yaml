@@ -4,8 +4,15 @@ services:
     image: michele73/nasfancontroller:latest
     ports:
       - "8080:8080"
-    env_file:
-      - .env
+    environment:
+      - SSH__Host=192.168.1.100
+      - SSH__Port=22
+      - SSH__Username=root
+      - SSH__Password=changeme
+      - Hardware__TempInputPath=/sys/class/hwmon/hwmon0/temp1_input
+      - Hardware__FanInputPath=/sys/class/hwmon/hwmon0/fan1_input
+      - Hardware__PwmPath=/sys/class/hwmon/hwmon0/pwm1
+      - Hardware__PwmEnablePath=/sys/class/hwmon/hwmon0/pwm1_enable
     restart: unless-stopped
     stop_grace_period: 30s
     logging:
