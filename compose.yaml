@@ -1,15 +1,11 @@
 services:
   nasfancontroller:
     container_name: nasfancontroller
-    image: nasfancontroller
-    build:
-      context: .
-      dockerfile: src/NasFanController/Dockerfile
+    image: michele73/nasfancontroller:latest
     ports:
       - "8080:8080"
     env_file:
       - .env
-    user: root
     restart: unless-stopped
     stop_grace_period: 30s
     logging:
