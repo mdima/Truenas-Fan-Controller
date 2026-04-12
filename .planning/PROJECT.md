@@ -28,7 +28,15 @@ Fan speed can be reliably read and manually controlled from a web browser, preve
 
 ### Active
 
-(None — next milestone not started)
+#### Current Milestone: v1.1 Resilience & Test Coverage
+
+**Goal:** Make the application production-resilient and improve confidence through comprehensive test coverage.
+
+**Target features:**
+- SSH connection retry on startup failure and mid-run disconnects (60-120s cycle)
+- Dashboard reconnection status indicator
+- Automatic resume of monitoring/fan control on reconnect
+- Comprehensive unit test coverage for all core logic
 
 ### Out of Scope
 
@@ -64,4 +72,22 @@ GitHub: https://github.com/mdima/Truenas-Fan-Controller
 - Minimum PWM floor 30 to prevent fan stall
 
 ---
-*Last updated: 2026-03-07 after v1.0 milestone*
+## Evolution
+
+This document evolves at phase transitions and milestone boundaries.
+
+**After each phase transition** (via `/gsd-transition`):
+1. Requirements invalidated? → Move to Out of Scope with reason
+2. Requirements validated? → Move to Validated with phase reference
+3. New requirements emerged? → Add to Active
+4. Decisions to log? → Add to Key Decisions
+5. "What This Is" still accurate? → Update if drifted
+
+**After each milestone** (via `/gsd-complete-milestone`):
+1. Full review of all sections
+2. Core Value check — still the right priority?
+3. Audit Out of Scope — reasons still valid?
+4. Update Context with current state
+
+---
+*Last updated: 2026-04-12 after v1.1 milestone started*
