@@ -22,7 +22,7 @@
 
 **Milestone Goal:** Make the application production-resilient against SSH outages and establish near 100% test coverage across all production code.
 
-- [ ] **Phase 5: SSH Resilience Core** - Retry loop, auth vs transient failure distinction, StartupStatus.ClearError
+- [x] **Phase 5: SSH Resilience Core** - Retry loop, auth vs transient failure distinction, StartupStatus.ClearError (completed 2026-04-12)
 - [ ] **Phase 6: Service Resilience** - MonitoringService silent skip and auto-resume on reconnect
 - [ ] **Phase 7: Dashboard Reconnect UI** - Visible reconnecting banner and state transitions
 - [ ] **Phase 8: Test Coverage** - Updated test packages and near 100% unit/bUnit test coverage
@@ -39,8 +39,8 @@
   3. When SSH reconnects after a transient failure, StartupStatus is cleared so the app transitions cleanly out of error state
 **Plans**: 2 plans
 Plans:
-- [ ] 05-01-PLAN.md — Interface contracts + SshConnectionManager retry loop with Interlocked guard
-- [ ] 05-02-PLAN.md — HardwareStartupValidator startup retry wiring + comprehensive unit tests
+- [x] 05-01-PLAN.md — Interface contracts + SshConnectionManager retry loop with Interlocked guard
+- [x] 05-02-PLAN.md — HardwareStartupValidator startup retry wiring + comprehensive unit tests
 
 ### Phase 6: Service Resilience
 **Goal**: MonitoringService and FanControlService handle SSH disconnects gracefully — skipping work silently rather than flooding logs, and resuming automatically when connection is restored
@@ -84,7 +84,7 @@ Plans:
 | 2.1. SSH Hardware Layer | v1.0 | 2/2 | Complete | 2026-03-04 |
 | 3. Blazor Dashboard | v1.0 | 3/3 | Complete | 2026-03-04 |
 | 4. Docker Deployment | v1.0 | 2/2 | Complete | 2026-03-04 |
-| 5. SSH Resilience Core | v1.1 | 0/2 | Not started | - |
+| 5. SSH Resilience Core | v1.1 | 2/2 | Complete    | 2026-04-12 |
 | 6. Service Resilience | v1.1 | 0/? | Not started | - |
 | 7. Dashboard Reconnect UI | v1.1 | 0/? | Not started | - |
 | 8. Test Coverage | v1.1 | 0/? | Not started | - |
