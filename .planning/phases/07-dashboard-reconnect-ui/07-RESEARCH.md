@@ -402,17 +402,19 @@ public async Task ReconnectBanner_Visible_WhenConnectionStateChangedFiresFalse()
 | A3 | CSS `@keyframes` slide-down animation timing values (0.25s, 1.2s) | Code Examples | CSS values are discretionary (per CONTEXT.md) — exact values are not locked |
 | A4 | `ISshConnectionManager.IsAuthFailed` is the recommended way to distinguish auth failure from transient failure | Architecture Patterns | If planner prefers two separate events (`AuthFailed` / `Disconnected`) or StartupStatus injection, the approach changes |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **`IsAuthFailed` vs. separate `AuthFailed` event**
    - What we know: `ConnectionStateChanged(false)` fires for both auth failure and transient disconnect
    - What's unclear: The planner has discretion on the implementation approach
    - Recommendation: `bool IsAuthFailed { get; }` property is smallest surface area change; planner should confirm before implementing ISshConnectionManager interface change
+   - RESOLVED: Plan 07-01 Task 1 implements `IsAuthFailed` as a bool property on ISshConnectionManager/SshConnectionManager — smallest surface area approach adopted
 
 2. **`MainLayout.razor` needs `IDisposable` — test coverage**
    - What we know: `DashboardLayoutTests.cs` tests `MainLayout` rendering but not event subscription/disposal
    - What's unclear: TEST-07 scope — does it cover `MainLayout` dot state or only `Index.razor` banner?
    - Recommendation: Add a `DashboardLayoutTests` case for `dot-reconnecting` class appearing when `ConnectionStateChanged` fires; dispose test confirms no leak
+   - RESOLVED: Plan 07-01 Task 3 adds IDisposable to MainLayout, Plan 07-02 Task 2 extends DashboardLayoutTests with dot-reconnecting assertions
 
 ## Environment Availability
 
