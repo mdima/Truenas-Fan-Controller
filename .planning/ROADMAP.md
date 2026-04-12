@@ -80,8 +80,8 @@ Plans:
   5. Dashboard state transitions are bUnit tested — connected -> disconnected -> reconnecting -> connected
 **Plans**: 2 plans
 Plans:
-- [ ] 08-01-PLAN.md — Package upgrades (bUnit 2.7.2, coverlet 8.0.1, Test.Sdk 18.4.0, xunit.runner.vs 3.1.5) + TestContext to BunitContext migration
-- [ ] 08-02-PLAN.md — Coverage gap closure: ReadCpuUsageAsync, probe helpers, FanControlService disconnect, SafetyLifecycleService StopAsync, HwmonDetector
+- [x] 08-01-PLAN.md — Package upgrades (bUnit 2.7.2, coverlet 8.0.1, Test.Sdk 18.4.0, xunit.runner.vs 3.1.5) + TestContext to BunitContext migration
+- [x] 08-02-PLAN.md — Coverage gap closure: ReadCpuUsageAsync, probe helpers, FanControlService disconnect, SafetyLifecycleService StopAsync, HwmonDetector
 
 ## Progress
 
