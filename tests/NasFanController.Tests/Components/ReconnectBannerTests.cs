@@ -9,7 +9,7 @@ using Xunit;
 namespace NasFanController.Tests.Components;
 
 [Trait("Category", "Unit")]
-public class ReconnectBannerTests : TestContext
+public class ReconnectBannerTests : BunitContext
 {
     private void RegisterServices(bool isConnected = true, bool isAuthFailed = false)
     {

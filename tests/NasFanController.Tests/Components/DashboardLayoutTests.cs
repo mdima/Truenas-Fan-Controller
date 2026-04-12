@@ -11,7 +11,7 @@ using Xunit;
 namespace NasFanController.Tests.Components;
 
 [Trait("Category", "Unit")]
-public class DashboardLayoutTests : TestContext
+public class DashboardLayoutTests : BunitContext
 {
     private ISshConnectionManager CreateSshManager(bool isConnected)
     {
