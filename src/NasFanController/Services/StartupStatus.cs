@@ -12,4 +12,11 @@ public class StartupStatus
         ErrorTitle = title;
         ErrorDetail = detail;
     }
+
+    public void ClearError()
+    {
+        HasError = false;
+        ErrorTitle = string.Empty;
+        ErrorDetail = string.Empty;
+    }
 }
