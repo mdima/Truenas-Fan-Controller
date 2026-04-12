@@ -2,11 +2,12 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NasFanController.Hardware;
 using Renci.SshNet;
+using Renci.SshNet.Common;
 
 namespace NasFanController.Infrastructure;
 
 /// <summary>
-/// Persistent SSH connection with exponential backoff reconnection.
+/// Persistent SSH connection with guarded retry loop reconnection.
 /// Thread-safe command execution via SemaphoreSlim.
 /// </summary>
 public sealed class SshConnectionManager : ISshConnectionManager
@@ -18,6 +19,8 @@ public sealed class SshConnectionManager : ISshConnectionManager
     private ISshClientAdapter? _client;
     private readonly SemaphoreSlim _semaphore = new(1, 1);
     private volatile bool _isConnected;
+    private volatile bool _isAuthFailed;
+    private int _isReconnecting = 0; // 0=idle, 1=running — Interlocked guard
 
     /// <summary>
     /// Production constructor — creates its own SshClient on ConnectAsync.
@@ -39,6 +42,15 @@ public sealed class SshConnectionManager : ISshConnectionManager
 
     /// <inheritdoc/>
     public bool IsConnected => _isConnected;
+
+    /// <inheritdoc/>
+    public bool IsAuthFailed => _isAuthFailed;
+
+    /// <summary>Retry delay between reconnect attempts. Production default: 60 seconds. Override in tests for fast iteration.</summary>
+    internal TimeSpan RetryDelay { get; set; } = TimeSpan.FromSeconds(60);
+
+    /// <inheritdoc/>
+    public event EventHandler<bool>? ConnectionStateChanged;
 
     /// <inheritdoc/>
     public async Task ConnectAsync(CancellationToken ct = default)
@@ -96,6 +108,55 @@ public sealed class SshConnectionManager : ISshConnectionManager
         }
     }
 
+    /// <inheritdoc/>
+    public async Task BeginRetryLoopAsync(CancellationToken ct)
+    {
+        // Only the first caller enters; subsequent callers return immediately
+        if (Interlocked.CompareExchange(ref _isReconnecting, 1, 0) != 0)
+            return;
+
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    await ConnectAsync(ct);
+                    _logger.LogInformation("SSH reconnected successfully");
+                    ConnectionStateChanged?.Invoke(this, true);
+                    return;
+                }
+                catch (SshAuthenticationException ex)
+                {
+                    _logger.LogError(ex, "SSH authentication failed — retry loop stopped (permanent error)");
+                    _isAuthFailed = true;
+                    ConnectionStateChanged?.Invoke(this, false);
+                    return;
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "SSH transient failure — retrying in {Delay}", RetryDelay);
+                    try
+                    {
+                        await Task.Delay(RetryDelay, ct);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _isReconnecting, 0);
+        }
+    }
+
     /// <summary>
     /// Computes exponential backoff delay sequence for testing and internal use.
     /// Starts at 2s, doubles each attempt, capped at 30s.
@@ -114,28 +175,8 @@ public sealed class SshConnectionManager : ISshConnectionManager
     {
         _isConnected = false;
         _logger.LogWarning(ex, "SSH connection error — scheduling reconnect");
-        _ = ReconnectWithBackoffAsync();
-    }
-
-    private async Task ReconnectWithBackoffAsync()
-    {
-        var delay = TimeSpan.FromSeconds(2);
-        while (!_isConnected)
-        {
-            await Task.Delay(delay);
-            try
-            {
-                await ConnectAsync();
-                _logger.LogInformation("SSH reconnected successfully");
-                return;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "SSH reconnect attempt failed; retrying in {Delay}", delay);
-                var nextSeconds = Math.Min(delay.TotalSeconds * 2, 30);
-                delay = TimeSpan.FromSeconds(nextSeconds);
-            }
-        }
+        ConnectionStateChanged?.Invoke(this, false);
+        _ = BeginRetryLoopAsync(CancellationToken.None);
     }
 
     /// <inheritdoc/>

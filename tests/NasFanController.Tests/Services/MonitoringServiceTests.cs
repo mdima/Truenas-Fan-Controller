@@ -4,6 +4,7 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using NasFanController.Data;
 using NasFanController.Hardware;
+using NasFanController.Infrastructure;
 using NasFanController.Services;
 
 namespace NasFanController.Tests.Services;
@@ -17,12 +18,13 @@ internal sealed class TestableMonitoringService : MonitoringService
 
     public TestableMonitoringService(
         ISysfsReader sysfs,
+        ISshConnectionManager connectionManager,
         IOptions<HardwareOptions> options,
         CircularBuffer<SystemReading> buffer,
         DashboardNotificationService notification,
         ILogger<MonitoringService> logger,
         double cpuUsageToReturn = 25.0)
-        : base(sysfs, options, buffer, notification, logger)
+        : base(sysfs, connectionManager, options, buffer, notification, logger)
     {
         _cpuUsageToReturn = cpuUsageToReturn;
     }
@@ -39,17 +41,19 @@ internal sealed class RealCpuMonitoringService : MonitoringService
 {
     public RealCpuMonitoringService(
         ISysfsReader sysfs,
+        ISshConnectionManager connectionManager,
         IOptions<HardwareOptions> options,
         CircularBuffer<SystemReading> buffer,
         DashboardNotificationService notification,
         ILogger<MonitoringService> logger)
-        : base(sysfs, options, buffer, notification, logger) { }
+        : base(sysfs, connectionManager, options, buffer, notification, logger) { }
     // No override — uses real ReadCpuUsageAsync
 }
 
 public class MonitoringServiceTests
 {
     private readonly ISysfsReader _sysfs;
+    private readonly ISshConnectionManager _connectionManager;
     private readonly ILogger<MonitoringService> _logger;
     private readonly IOptions<HardwareOptions> _options;
     private readonly CircularBuffer<SystemReading> _buffer;
@@ -62,6 +66,8 @@ public class MonitoringServiceTests
     public MonitoringServiceTests()
     {
         _sysfs  = Substitute.For<ISysfsReader>();
+        _connectionManager = Substitute.For<ISshConnectionManager>();
+        _connectionManager.IsConnected.Returns(true);
         _logger = Substitute.For<ILogger<MonitoringService>>();
         _options = Options.Create(new HardwareOptions
         {
@@ -79,7 +85,7 @@ public class MonitoringServiceTests
     }
 
     private TestableMonitoringService CreateService(double cpuUsage = 25.0)
-        => new(_sysfs, _options, _buffer, _notification, _logger, cpuUsage);
+        => new(_sysfs, _connectionManager, _options, _buffer, _notification, _logger, cpuUsage);
 
     // -----------------------------------------------------------------------
     // Happy-path sampling
@@ -216,7 +222,7 @@ public class MonitoringServiceTests
     // -----------------------------------------------------------------------
 
     private RealCpuMonitoringService CreateRealCpuService()
-        => new(_sysfs, _options, _buffer, _notification, _logger);
+        => new(_sysfs, _connectionManager, _options, _buffer, _notification, _logger);
 
     [Fact]
     public async Task ReadCpuUsageAsync_FirstCall_Returns0()

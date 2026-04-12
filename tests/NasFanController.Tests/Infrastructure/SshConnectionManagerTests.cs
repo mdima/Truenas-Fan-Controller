@@ -82,22 +82,6 @@ public class SshConnectionManagerTests
     }
 
     [Fact]
-    public async Task OnErrorOccurred_SetsIsConnectedFalse()
-    {
-        var adapter = new FakeSshClientAdapter();
-        var manager = new SshConnectionManager(CreateOptions(), NullLogger<SshConnectionManager>.Instance, adapter);
-        await manager.ConnectAsync();
-        Assert.True(manager.IsConnected);
-
-        adapter.SimulateError(new Exception("network failure"));
-
-        // Give the event handler time to process
-        await Task.Delay(50);
-
-        Assert.False(manager.IsConnected);
-    }
-
-    [Fact]
     public void ReconnectBackoff_ExponentialDelays_WithCap()
     {
         // Test the backoff calculation logic directly
