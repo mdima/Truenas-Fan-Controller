@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NasFanController.Data;
 using NasFanController.Hardware;
+using NasFanController.Infrastructure;
 
 namespace NasFanController.Services;
 
@@ -13,6 +14,7 @@ namespace NasFanController.Services;
 public class MonitoringService : BackgroundService
 {
     private readonly ISysfsReader _sysfs;
+    private readonly ISshConnectionManager _connectionManager;
     private readonly HardwareOptions _hw;
     private readonly CircularBuffer<SystemReading> _buffer;
     private readonly DashboardNotificationService _notification;
@@ -24,16 +26,18 @@ public class MonitoringService : BackgroundService
 
     public MonitoringService(
         ISysfsReader sysfs,
+        ISshConnectionManager connectionManager,
         IOptions<HardwareOptions> options,
         CircularBuffer<SystemReading> buffer,
         DashboardNotificationService notification,
         ILogger<MonitoringService> logger)
     {
-        _sysfs        = sysfs;
-        _hw           = options.Value;
-        _buffer       = buffer;
-        _notification = notification;
-        _logger       = logger;
+        _sysfs             = sysfs;
+        _connectionManager = connectionManager;
+        _hw                = options.Value;
+        _buffer            = buffer;
+        _notification      = notification;
+        _logger            = logger;
     }
 
     /// <inheritdoc />
@@ -64,6 +68,12 @@ public class MonitoringService : BackgroundService
     /// </summary>
     internal async Task SampleAsync(CancellationToken ct)
     {
+        if (!_connectionManager.IsConnected)
+        {
+            _logger.LogDebug("SSH disconnected — skipping monitoring sample");
+            return;
+        }
+
         try
         {
             // Read temperature (millidegrees → Celsius)

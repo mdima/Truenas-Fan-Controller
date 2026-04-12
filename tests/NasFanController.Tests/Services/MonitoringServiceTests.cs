@@ -4,6 +4,7 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using NasFanController.Data;
 using NasFanController.Hardware;
+using NasFanController.Infrastructure;
 using NasFanController.Services;
 
 namespace NasFanController.Tests.Services;
@@ -17,12 +18,13 @@ internal sealed class TestableMonitoringService : MonitoringService
 
     public TestableMonitoringService(
         ISysfsReader sysfs,
+        ISshConnectionManager connectionManager,
         IOptions<HardwareOptions> options,
         CircularBuffer<SystemReading> buffer,
         DashboardNotificationService notification,
         ILogger<MonitoringService> logger,
         double cpuUsageToReturn = 25.0)
-        : base(sysfs, options, buffer, notification, logger)
+        : base(sysfs, connectionManager, options, buffer, notification, logger)
     {
         _cpuUsageToReturn = cpuUsageToReturn;
     }
@@ -38,6 +40,7 @@ public class MonitoringServiceTests
     private readonly IOptions<HardwareOptions> _options;
     private readonly CircularBuffer<SystemReading> _buffer;
     private readonly DashboardNotificationService _notification;
+    private readonly ISshConnectionManager _connectionManager;
 
     private const string TempPath = "/test/temp1_input";
     private const string FanPath  = "/test/fan1_input";
@@ -55,6 +58,8 @@ public class MonitoringServiceTests
         });
         _buffer       = new CircularBuffer<SystemReading>(100);
         _notification = new DashboardNotificationService();
+        _connectionManager = Substitute.For<ISshConnectionManager>();
+        _connectionManager.IsConnected.Returns(true);  // default: connected (preserves all existing tests)
 
         // Default sysfs responses
         _sysfs.ReadAsync(TempPath, Arg.Any<CancellationToken>()).Returns("45000\n");
@@ -63,7 +68,7 @@ public class MonitoringServiceTests
     }
 
     private TestableMonitoringService CreateService(double cpuUsage = 25.0)
-        => new(_sysfs, _options, _buffer, _notification, _logger, cpuUsage);
+        => new(_sysfs, _connectionManager, _options, _buffer, _notification, _logger, cpuUsage);
 
     // -----------------------------------------------------------------------
     // Happy-path sampling
@@ -193,5 +198,66 @@ public class MonitoringServiceTests
         var sut = CreateService(cpuUsage: 0.0);
         // Just assert the contract is honoured by the testable subclass
         Assert.NotNull(sut);
+    }
+
+    // -----------------------------------------------------------------------
+    // SSH disconnect resilience (RES-04, RES-05)
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public async Task SampleAsync_WhenDisconnected_SkipsBufferAndLogsDebug()
+    {
+        _connectionManager.IsConnected.Returns(false);
+        var sut = CreateService();
+
+        await sut.SampleAsync(CancellationToken.None);
+
+        Assert.Equal(0, _buffer.Count);
+        _logger.Received(1).Log(
+            LogLevel.Debug,
+            Arg.Any<EventId>(),
+            Arg.Any<object>(),
+            Arg.Any<Exception?>(),
+            Arg.Any<Func<object, Exception?, string>>());
+    }
+
+    [Fact]
+    public async Task SampleAsync_WhenDisconnected_DoesNotCallSysfsRead()
+    {
+        _connectionManager.IsConnected.Returns(false);
+        var sut = CreateService();
+
+        await sut.SampleAsync(CancellationToken.None);
+
+        await _sysfs.DidNotReceive().ReadAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SampleAsync_WhenConnected_PopulatesBuffer()
+    {
+        _connectionManager.IsConnected.Returns(true);
+        var sut = CreateService();
+
+        await sut.SampleAsync(CancellationToken.None);
+
+        Assert.Equal(1, _buffer.Count);
+    }
+
+    [Fact]
+    public async Task SampleAsync_WhenConnectedAndSysfsThrows_StillLogsWarning()
+    {
+        _connectionManager.IsConnected.Returns(true);
+        _sysfs.ReadAsync(TempPath, Arg.Any<CancellationToken>())
+              .ThrowsAsync(new IOException("read error"));
+        var sut = CreateService();
+
+        await sut.SampleAsync(CancellationToken.None);
+
+        _logger.Received(1).Log(
+            LogLevel.Warning,
+            Arg.Any<EventId>(),
+            Arg.Any<object>(),
+            Arg.Any<Exception?>(),
+            Arg.Any<Func<object, Exception?, string>>());
     }
 }

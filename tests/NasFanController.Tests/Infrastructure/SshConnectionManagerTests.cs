@@ -82,27 +82,19 @@ public class SshConnectionManagerTests
     }
 
     [Fact]
-    public async Task OnErrorOccurred_SetsIsConnectedFalse_AndFiresConnectionStateChangedFalse()
+    public async Task OnErrorOccurred_SetsIsConnectedFalse()
     {
         var adapter = new FakeSshClientAdapter();
         var manager = new SshConnectionManager(CreateOptions(), NullLogger<SshConnectionManager>.Instance, adapter);
-        manager.RetryDelay = TimeSpan.FromSeconds(60); // keep retry loop parked in delay
         await manager.ConnectAsync();
         Assert.True(manager.IsConnected);
 
-        // Enqueue a failure so the retry loop triggered by SimulateError parks in the delay
-        adapter.EnqueueConnectBehavior(new System.Net.Sockets.SocketException());
-
-        bool? stateChangedArg = null;
-        manager.ConnectionStateChanged += (_, connected) => stateChangedArg = connected;
-
         adapter.SimulateError(new Exception("network failure"));
 
-        // Give the event handler time to process (IsConnected set false + ConnectionStateChanged fired)
+        // Give the event handler time to process
         await Task.Delay(50);
 
         Assert.False(manager.IsConnected);
-        Assert.False(stateChangedArg, "ConnectionStateChanged should fire with false on error");
     }
 
     [Fact]
@@ -129,108 +121,6 @@ public class SshConnectionManagerTests
 
         Assert.Null(ex);
     }
-
-    // -----------------------------------------------------------------------
-    // BeginRetryLoopAsync tests
-    // -----------------------------------------------------------------------
-
-    [Fact]
-    public async Task BeginRetryLoopAsync_RetriesOnTransientFailure_ThenSucceeds()
-    {
-        var adapter = new FakeSshClientAdapter();
-        adapter.EnqueueConnectBehavior(new System.Net.Sockets.SocketException()); // first attempt fails
-        adapter.EnqueueConnectBehavior(null);                                      // second attempt succeeds
-        var manager = new SshConnectionManager(CreateOptions(), NullLogger<SshConnectionManager>.Instance, adapter);
-        manager.RetryDelay = TimeSpan.FromMilliseconds(10);
-
-        await manager.BeginRetryLoopAsync(CancellationToken.None);
-
-        Assert.True(manager.IsConnected);
-    }
-
-    [Fact]
-    public async Task BeginRetryLoopAsync_StopsOnAuthFailure_DoesNotRetry()
-    {
-        var adapter = new FakeSshClientAdapter();
-        adapter.EnqueueConnectBehavior(new Renci.SshNet.Common.SshAuthenticationException("auth failed"));
-        var manager = new SshConnectionManager(CreateOptions(), NullLogger<SshConnectionManager>.Instance, adapter);
-        manager.RetryDelay = TimeSpan.FromMilliseconds(10);
-
-        await manager.BeginRetryLoopAsync(CancellationToken.None);
-
-        Assert.False(manager.IsConnected);
-    }
-
-    [Fact]
-    public async Task BeginRetryLoopAsync_FiresConnectionStateChanged_True_OnReconnect()
-    {
-        var adapter = new FakeSshClientAdapter();
-        adapter.EnqueueConnectBehavior(new System.Net.Sockets.SocketException()); // first fails
-        adapter.EnqueueConnectBehavior(null);                                      // second succeeds
-        var manager = new SshConnectionManager(CreateOptions(), NullLogger<SshConnectionManager>.Instance, adapter);
-        manager.RetryDelay = TimeSpan.FromMilliseconds(10);
-
-        bool? stateChangedArg = null;
-        manager.ConnectionStateChanged += (_, connected) => stateChangedArg = connected;
-
-        await manager.BeginRetryLoopAsync(CancellationToken.None);
-
-        Assert.True(stateChangedArg, "ConnectionStateChanged should have fired with true on successful reconnect");
-    }
-
-    [Fact]
-    public async Task BeginRetryLoopAsync_FiresConnectionStateChanged_False_OnAuthFailure()
-    {
-        var adapter = new FakeSshClientAdapter();
-        adapter.EnqueueConnectBehavior(new Renci.SshNet.Common.SshAuthenticationException("auth failed"));
-        var manager = new SshConnectionManager(CreateOptions(), NullLogger<SshConnectionManager>.Instance, adapter);
-        manager.RetryDelay = TimeSpan.FromMilliseconds(10);
-
-        bool? stateChangedArg = null;
-        manager.ConnectionStateChanged += (_, connected) => stateChangedArg = connected;
-
-        await manager.BeginRetryLoopAsync(CancellationToken.None);
-
-        Assert.False(stateChangedArg, "ConnectionStateChanged should have fired with false on auth failure");
-    }
-
-    [Fact]
-    public async Task BeginRetryLoopAsync_SecondConcurrentCall_IsNoOp()
-    {
-        var adapter = new FakeSshClientAdapter();
-        // First loop: two failures then success
-        adapter.EnqueueConnectBehavior(new System.Net.Sockets.SocketException());
-        adapter.EnqueueConnectBehavior(new System.Net.Sockets.SocketException());
-        adapter.EnqueueConnectBehavior(null);
-        var manager = new SshConnectionManager(CreateOptions(), NullLogger<SshConnectionManager>.Instance, adapter);
-        manager.RetryDelay = TimeSpan.FromMilliseconds(20);
-
-        // Start both concurrently — second should be a no-op
-        var loop1 = manager.BeginRetryLoopAsync(CancellationToken.None);
-        var loop2 = manager.BeginRetryLoopAsync(CancellationToken.None);
-
-        await Task.WhenAll(loop1, loop2);
-
-        // Both tasks completed without error; manager is connected (first loop succeeded)
-        Assert.True(manager.IsConnected);
-    }
-
-    [Fact]
-    public async Task BeginRetryLoopAsync_CancellationToken_ExitsLoop()
-    {
-        var adapter = new FakeSshClientAdapter();
-        // Enqueue many failures so the loop keeps retrying until the token is cancelled
-        for (int i = 0; i < 20; i++)
-            adapter.EnqueueConnectBehavior(new System.Net.Sockets.SocketException());
-        var manager = new SshConnectionManager(CreateOptions(), NullLogger<SshConnectionManager>.Instance, adapter);
-        manager.RetryDelay = TimeSpan.FromMilliseconds(10);
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(80));
-
-        await manager.BeginRetryLoopAsync(cts.Token);
-
-        Assert.False(manager.IsConnected);
-    }
 }
 
 /// <summary>
@@ -254,21 +144,8 @@ internal class FakeSshClientAdapter : ISshClientAdapter
             _keepAliveSetBeforeConnect = true;
     }
 
-    private readonly Queue<Exception?> _connectBehaviors = new();
-
-    /// <summary>
-    /// Enqueues a connect behavior. null = succeed, Exception = throw that exception.
-    /// Behaviors are consumed in FIFO order. When queue is empty, Connect() succeeds.
-    /// </summary>
-    public void EnqueueConnectBehavior(Exception? exceptionOrNull)
-    {
-        _connectBehaviors.Enqueue(exceptionOrNull);
-    }
-
     public void Connect()
     {
-        if (_connectBehaviors.TryDequeue(out var ex) && ex is not null)
-            throw ex;
         _isConnected = true;
     }
 

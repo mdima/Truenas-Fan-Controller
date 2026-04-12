@@ -65,11 +65,8 @@ public class HardwareStartupValidator : IHostedService
         catch (SocketException sex)
         {
             var msg = $"SSH connection refused to {_sshOptions.Host}:{_sshOptions.Port}. SocketError={sex.SocketErrorCode}, Message={sex.Message}";
-            _logger.LogError(sex, "SSH SocketException — starting retry loop");
+            _logger.LogError(sex, "SSH SocketException");
             _startupStatus.SetError("SSH Connection Failed", msg);
-
-            _ssh.ConnectionStateChanged += OnSshConnectionStateChanged;
-            _ = _ssh.BeginRetryLoopAsync(_lifetime.ApplicationStopping);
             return;
         }
         catch (Exception ex)
@@ -77,11 +74,8 @@ public class HardwareStartupValidator : IHostedService
             var msg = $"SSH connection error ({ex.GetType().Name}): {ex.Message}";
             if (ex.InnerException is not null)
                 msg += $"\nInner: ({ex.InnerException.GetType().Name}): {ex.InnerException.Message}";
-            _logger.LogError(ex, "SSH connection error — starting retry loop");
+            _logger.LogError(ex, "SSH connection error");
             _startupStatus.SetError("SSH Connection Error", msg);
-
-            _ssh.ConnectionStateChanged += OnSshConnectionStateChanged;
-            _ = _ssh.BeginRetryLoopAsync(_lifetime.ApplicationStopping);
             return;
         }
 
@@ -128,16 +122,6 @@ public class HardwareStartupValidator : IHostedService
 
     public Task StopAsync(CancellationToken cancellationToken)
         => Task.CompletedTask;
-
-    private void OnSshConnectionStateChanged(object? sender, bool connected)
-    {
-        if (connected)
-        {
-            _startupStatus.ClearError();
-            _ssh.ConnectionStateChanged -= OnSshConnectionStateChanged;
-            _logger.LogInformation("SSH reconnected — startup error cleared");
-        }
-    }
 
     // -------------------------------------------------------------------------
     // Private helpers
