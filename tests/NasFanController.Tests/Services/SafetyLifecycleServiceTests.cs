@@ -151,6 +151,15 @@ public class SafetyLifecycleServiceTests
             Arg.Any<Exception?>(),
             Arg.Any<Func<object, Exception?, string>>());
     }
+
+    [Fact]
+    public async Task StopAsync_ReturnsCompletedTask()
+    {
+        var (sut, _) = CreateService();
+        var task = sut.StopAsync(CancellationToken.None);
+        Assert.True(task.IsCompletedSuccessfully);
+        await task; // should not throw
+    }
 }
 
 /// <summary>

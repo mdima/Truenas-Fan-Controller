@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using NasFanController.Hardware;
 using NasFanController.Services;
 
@@ -205,5 +206,58 @@ public class FanControlServiceTests
         var sut = CreateService(); // PwmEnablePath is null in default options
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => sut.GetPwmEnableAsync());
+    }
+
+    // --- Disconnect rejection and reconnect tests (TEST-05) ---
+
+    [Fact]
+    public async Task SetPwmAsync_WhenSysfsWriteThrowsInvalidOperation_Propagates()
+    {
+        // Arrange — WriteAsync throws InvalidOperationException (SSH disconnected)
+        _sysfs.WriteAsync(PwmPath, Arg.Any<string>(), Arg.Any<CancellationToken>())
+              .ThrowsAsync(new InvalidOperationException("SSH disconnected -- fan control rejected"));
+        var sut = CreateService();
+
+        // Act & Assert — exception propagates out of SetPwmAsync
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.SetPwmAsync(200));
+    }
+
+    [Fact]
+    public async Task SetPwmAsync_AfterReconnect_Succeeds()
+    {
+        // Arrange — first call fails, second succeeds (simulates reconnect)
+        _sysfs.WriteAsync(PwmPath, Arg.Any<string>(), Arg.Any<CancellationToken>())
+              .ThrowsAsync(new InvalidOperationException("SSH disconnected"));
+        var sut = CreateService();
+
+        // First call: exception expected
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.SetPwmAsync(200));
+
+        // Reconfigure: WriteAsync succeeds now
+        _sysfs.WriteAsync(PwmPath, Arg.Any<string>(), Arg.Any<CancellationToken>())
+              .Returns(Task.CompletedTask);
+
+        // Second call: should succeed and return clamped value
+        var result = await sut.SetPwmAsync(200);
+        Assert.Equal(200, result);
+    }
+
+    [Fact]
+    public async Task SetPwmAsync_WhenReadAsyncThrowsIOException_StillWritesAndReturns()
+    {
+        // Arrange — ReadAsync (for current PWM logging) throws IOException but WriteAsync succeeds
+        _sysfs.ReadAsync(PwmPath, Arg.Any<CancellationToken>())
+              .ThrowsAsync(new IOException("read failed"));
+        // WriteAsync remains at default (returns Task.CompletedTask)
+        _sysfs.WriteAsync(PwmPath, Arg.Any<string>(), Arg.Any<CancellationToken>())
+              .Returns(Task.CompletedTask);
+        var sut = CreateService();
+
+        // Act — SetPwmAsync should complete successfully even though ReadAsync failed
+        var result = await sut.SetPwmAsync(200);
+
+        // Assert — returns clamped value and write was called
+        Assert.Equal(200, result);
+        await _sysfs.Received(1).WriteAsync(PwmPath, "200", Arg.Any<CancellationToken>());
     }
 }

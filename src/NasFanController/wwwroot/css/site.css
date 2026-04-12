@@ -155,66 +155,6 @@ html, body {
     opacity: 0.4;
 }
 
-/* ---- Reconnect banner ---- */
-
-@keyframes slide-down-fade {
-    from { opacity: 0; transform: translateY(-8px); }
-    to   { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes reconnect-pulse {
-    0%, 100% { opacity: 1; }
-    50%      { opacity: 0.4; }
-}
-
-.reconnect-banner {
-    border-radius: 8px;
-    padding: 1.2rem 1.5rem;
-    margin: 1rem auto;
-    max-width: 600px;
-    display: flex;
-    align-items: center;
-    font-size: 0.9rem;
-    font-weight: 400;
-    line-height: 1.5;
-    animation: slide-down-fade 0.25s ease-out;
-}
-
-.reconnect-banner--retrying {
-    background: var(--warning-bg);
-    border: 1px solid var(--temp-orange);
-    color: var(--temp-orange);
-}
-
-.reconnect-banner--connected {
-    background: rgba(81, 207, 102, 0.12);
-    border: 1px solid var(--temp-green);
-    color: var(--temp-green);
-}
-
-.reconnect-banner--auth-failed {
-    background: rgba(255, 107, 107, 0.15);
-    border: 1px solid var(--temp-red);
-    color: var(--temp-red);
-}
-
-.reconnect-pulse-dot {
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--temp-orange);
-    animation: reconnect-pulse 1.2s ease-in-out infinite;
-    margin-right: 0.5rem;
-    vertical-align: middle;
-    flex-shrink: 0;
-}
-
-.dot-reconnecting {
-    background: var(--temp-orange);
-    animation: reconnect-pulse 1.2s ease-in-out infinite;
-}
-
 /* ---- Blazor error UI (keep functional) ---- */
 
 #blazor-error-ui {

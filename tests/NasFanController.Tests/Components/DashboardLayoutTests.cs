@@ -11,13 +11,12 @@ using Xunit;
 namespace NasFanController.Tests.Components;
 
 [Trait("Category", "Unit")]
-public class DashboardLayoutTests : BunitContext
+public class DashboardLayoutTests : TestContext
 {
     private ISshConnectionManager CreateSshManager(bool isConnected)
     {
         var ssh = Substitute.For<ISshConnectionManager>();
         ssh.IsConnected.Returns(isConnected);
-        ssh.IsAuthFailed.Returns(false);
         return ssh;
     }
 
@@ -67,50 +66,5 @@ public class DashboardLayoutTests : BunitContext
         var cut = RenderLayout(host: "truenas.local");
 
         Assert.Contains("truenas.local", cut.Find(".host-info").TextContent);
-    }
-
-    [Fact]
-    public void MainLayout_RendersConnectionDotWithReconnectingClass_WhenTransientDisconnect()
-    {
-        RegisterServices(isConnected: true);
-        var ssh = Services.GetRequiredService<ISshConnectionManager>();
-        var cut = Render<MainLayout>(parameters => parameters
-            .Add(p => p.Body, (RenderFragment)(builder =>
-            {
-                builder.AddMarkupContent(0, "<p>test body</p>");
-            })));
-
-        // Simulate transient disconnect
-        ssh.IsConnected.Returns(false);
-        ssh.IsAuthFailed.Returns(false);
-        ssh.ConnectionStateChanged += Raise.Event<EventHandler<bool>>(ssh, false);
-
-        cut.WaitForState(() => cut.Find(".connection-dot").ClassName?.Contains("dot-reconnecting") == true);
-        Assert.Contains("dot-reconnecting", cut.Find(".connection-dot").ClassName);
-    }
-
-    [Fact]
-    public void MainLayout_RevertsToConnectedDot_WhenReconnected()
-    {
-        RegisterServices(isConnected: true);
-        var ssh = Services.GetRequiredService<ISshConnectionManager>();
-        var cut = Render<MainLayout>(parameters => parameters
-            .Add(p => p.Body, (RenderFragment)(builder =>
-            {
-                builder.AddMarkupContent(0, "<p>test body</p>");
-            })));
-
-        // Disconnect then reconnect
-        ssh.IsConnected.Returns(false);
-        ssh.IsAuthFailed.Returns(false);
-        ssh.ConnectionStateChanged += Raise.Event<EventHandler<bool>>(ssh, false);
-        cut.WaitForState(() => cut.Find(".connection-dot").ClassName?.Contains("dot-reconnecting") == true);
-
-        ssh.IsConnected.Returns(true);
-        ssh.ConnectionStateChanged += Raise.Event<EventHandler<bool>>(ssh, true);
-        cut.WaitForState(() => cut.Find(".connection-dot").ClassName?.Contains("dot-connected") == true);
-
-        Assert.Contains("dot-connected", cut.Find(".connection-dot").ClassName);
-        Assert.DoesNotContain("dot-reconnecting", cut.Find(".connection-dot").ClassName);
     }
 }

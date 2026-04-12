@@ -7,7 +7,7 @@ using NasFanController.Components;
 namespace NasFanController.Tests.Components;
 
 [Trait("Category", "Unit")]
-public class SparklineTests : BunitContext
+public class SparklineTests : TestContext
 {
     [Fact]
     public void SparklineChart_RendersPolyline_WhenDataHasMoreThanOnePoint()

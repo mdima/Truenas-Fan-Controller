@@ -11,7 +11,7 @@ using System.Threading;
 namespace NasFanController.Tests.Components;
 
 [Trait("Category", "Unit")]
-public class StatsUpdateTests : BunitContext
+public class StatsUpdateTests : TestContext
 {
     private static SystemReading MakeReading(double tempC = 45.0, double cpuPct = 20.0,
         int fanRpm = 1200, int pwm = 128)

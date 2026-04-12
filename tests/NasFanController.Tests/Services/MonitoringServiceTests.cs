@@ -4,7 +4,6 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using NasFanController.Data;
 using NasFanController.Hardware;
-using NasFanController.Infrastructure;
 using NasFanController.Services;
 
 namespace NasFanController.Tests.Services;
@@ -18,19 +17,34 @@ internal sealed class TestableMonitoringService : MonitoringService
 
     public TestableMonitoringService(
         ISysfsReader sysfs,
-        ISshConnectionManager connectionManager,
         IOptions<HardwareOptions> options,
         CircularBuffer<SystemReading> buffer,
         DashboardNotificationService notification,
         ILogger<MonitoringService> logger,
         double cpuUsageToReturn = 25.0)
-        : base(sysfs, connectionManager, options, buffer, notification, logger)
+        : base(sysfs, options, buffer, notification, logger)
     {
         _cpuUsageToReturn = cpuUsageToReturn;
     }
 
     protected override Task<double> ReadCpuUsageAsync(CancellationToken ct)
         => Task.FromResult(_cpuUsageToReturn);
+}
+
+/// <summary>
+/// Subclass that does NOT override ReadCpuUsageAsync — uses the real /proc/stat parsing implementation.
+/// Paired with a mock ISysfsReader that returns controlled /proc/stat content.
+/// </summary>
+internal sealed class RealCpuMonitoringService : MonitoringService
+{
+    public RealCpuMonitoringService(
+        ISysfsReader sysfs,
+        IOptions<HardwareOptions> options,
+        CircularBuffer<SystemReading> buffer,
+        DashboardNotificationService notification,
+        ILogger<MonitoringService> logger)
+        : base(sysfs, options, buffer, notification, logger) { }
+    // No override — uses real ReadCpuUsageAsync
 }
 
 public class MonitoringServiceTests
@@ -40,7 +54,6 @@ public class MonitoringServiceTests
     private readonly IOptions<HardwareOptions> _options;
     private readonly CircularBuffer<SystemReading> _buffer;
     private readonly DashboardNotificationService _notification;
-    private readonly ISshConnectionManager _connectionManager;
 
     private const string TempPath = "/test/temp1_input";
     private const string FanPath  = "/test/fan1_input";
@@ -58,8 +71,6 @@ public class MonitoringServiceTests
         });
         _buffer       = new CircularBuffer<SystemReading>(100);
         _notification = new DashboardNotificationService();
-        _connectionManager = Substitute.For<ISshConnectionManager>();
-        _connectionManager.IsConnected.Returns(true);  // default: connected (preserves all existing tests)
 
         // Default sysfs responses
         _sysfs.ReadAsync(TempPath, Arg.Any<CancellationToken>()).Returns("45000\n");
@@ -68,7 +79,7 @@ public class MonitoringServiceTests
     }
 
     private TestableMonitoringService CreateService(double cpuUsage = 25.0)
-        => new(_sysfs, _connectionManager, _options, _buffer, _notification, _logger, cpuUsage);
+        => new(_sysfs, _options, _buffer, _notification, _logger, cpuUsage);
 
     // -----------------------------------------------------------------------
     // Happy-path sampling
@@ -201,59 +212,68 @@ public class MonitoringServiceTests
     }
 
     // -----------------------------------------------------------------------
-    // SSH disconnect resilience (RES-04, RES-05)
+    // ReadCpuUsageAsync — real implementation via RealCpuMonitoringService
     // -----------------------------------------------------------------------
 
-    [Fact]
-    public async Task SampleAsync_WhenDisconnected_SkipsBufferAndLogsDebug()
-    {
-        _connectionManager.IsConnected.Returns(false);
-        var sut = CreateService();
+    private RealCpuMonitoringService CreateRealCpuService()
+        => new(_sysfs, _options, _buffer, _notification, _logger);
 
+    [Fact]
+    public async Task ReadCpuUsageAsync_FirstCall_Returns0()
+    {
+        // Arrange — configure /proc/stat to return a valid line
+        _sysfs.ReadAsync("/proc/stat", Arg.Any<CancellationToken>())
+              .Returns("cpu  100 0 50 750 100 10 0 0 0 0\n");
+        var sut = CreateRealCpuService();
+
+        // Act — first SampleAsync call (no previous delta)
         await sut.SampleAsync(CancellationToken.None);
 
-        Assert.Equal(0, _buffer.Count);
-        _logger.Received(1).Log(
-            LogLevel.Debug,
-            Arg.Any<EventId>(),
-            Arg.Any<object>(),
-            Arg.Any<Exception?>(),
-            Arg.Any<Func<object, Exception?, string>>());
+        // Assert — first read has no delta, so CpuUsagePercent must be 0.0
+        Assert.Equal(0.0, _buffer.GetAll()[0].CpuUsagePercent);
     }
 
     [Fact]
-    public async Task SampleAsync_WhenDisconnected_DoesNotCallSysfsRead()
+    public async Task ReadCpuUsageAsync_TwoSequentialCalls_ComputesCpuPercent()
     {
-        _connectionManager.IsConnected.Returns(false);
-        var sut = CreateService();
+        // Arrange — two /proc/stat snapshots:
+        // First:  cpu  100 0 50 750 100 10 0 0 0 0  (total=1010, idle=850)
+        // Second: cpu  200 0 100 800 100 10 0 0 0 0 (total=1210, idle=900)
+        // delta_total = 200, delta_idle = 50 → usage = (1 - 50/200) * 100 = 75.0
+        _sysfs.ReadAsync("/proc/stat", Arg.Any<CancellationToken>())
+              .Returns("cpu  100 0 50 750 100 10 0 0 0 0\n",
+                       "cpu  200 0 100 800 100 10 0 0 0 0\n");
+        var sut = CreateRealCpuService();
 
+        // Act — two samples
+        await sut.SampleAsync(CancellationToken.None);
         await sut.SampleAsync(CancellationToken.None);
 
-        await _sysfs.DidNotReceive().ReadAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        // Assert — first reading: 0.0, second reading: 75.0
+        var readings = _buffer.GetAll();
+        Assert.Equal(0.0, readings[0].CpuUsagePercent);
+        Assert.Equal(75.0, readings[1].CpuUsagePercent);
     }
 
     [Fact]
-    public async Task SampleAsync_WhenConnected_PopulatesBuffer()
+    public async Task ReadCpuUsageAsync_SysfsThrows_Returns0AndLogsWarning()
     {
-        _connectionManager.IsConnected.Returns(true);
-        var sut = CreateService();
-
-        await sut.SampleAsync(CancellationToken.None);
-
-        Assert.Equal(1, _buffer.Count);
-    }
-
-    [Fact]
-    public async Task SampleAsync_WhenConnectedAndSysfsThrows_StillLogsWarning()
-    {
-        _connectionManager.IsConnected.Returns(true);
-        _sysfs.ReadAsync(TempPath, Arg.Any<CancellationToken>())
+        // Arrange — /proc/stat read throws IOException
+        _sysfs.ReadAsync("/proc/stat", Arg.Any<CancellationToken>())
               .ThrowsAsync(new IOException("read error"));
-        var sut = CreateService();
+        var sut = CreateRealCpuService();
 
+        // Act — SampleAsync catches all exceptions at the outer level,
+        // but ReadCpuUsageAsync catches the IOException internally and returns 0.0
+        // so SampleAsync should still produce a reading
         await sut.SampleAsync(CancellationToken.None);
 
-        _logger.Received(1).Log(
+        // Assert — the reading is present with CpuUsagePercent == 0.0
+        Assert.Equal(1, _buffer.Count);
+        Assert.Equal(0.0, _buffer.GetAll()[0].CpuUsagePercent);
+
+        // And a warning was logged
+        _logger.Received().Log(
             LogLevel.Warning,
             Arg.Any<EventId>(),
             Arg.Any<object>(),
@@ -262,19 +282,44 @@ public class MonitoringServiceTests
     }
 
     [Fact]
-    public async Task SampleAsync_AfterReconnect_ResumesNormally()
+    public async Task ReadCpuUsageAsync_MalformedProcStat_Returns0()
     {
-        // Simulate disconnect
-        _connectionManager.IsConnected.Returns(false);
-        var sut = CreateService();
+        // Arrange — malformed /proc/stat with only 2 columns (< 5 required)
+        _sysfs.ReadAsync("/proc/stat", Arg.Any<CancellationToken>())
+              .Returns("cpu bad\n");
+        var sut = CreateRealCpuService();
 
+        // Act
         await sut.SampleAsync(CancellationToken.None);
-        Assert.Equal(0, _buffer.Count);  // skipped
 
-        // Simulate reconnect
-        _connectionManager.IsConnected.Returns(true);
+        // Assert — 0.0 returned due to malformed format, warning logged
+        Assert.Equal(1, _buffer.Count);
+        Assert.Equal(0.0, _buffer.GetAll()[0].CpuUsagePercent);
 
+        _logger.Received().Log(
+            LogLevel.Warning,
+            Arg.Any<EventId>(),
+            Arg.Any<object>(),
+            Arg.Any<Exception?>(),
+            Arg.Any<Func<object, Exception?, string>>());
+    }
+
+    [Fact]
+    public async Task ReadCpuUsageAsync_DeltaTotalZero_Returns0()
+    {
+        // Arrange — two identical /proc/stat lines → deltaTotal == 0
+        _sysfs.ReadAsync("/proc/stat", Arg.Any<CancellationToken>())
+              .Returns("cpu  100 0 50 750 100 10 0 0 0 0\n",
+                       "cpu  100 0 50 750 100 10 0 0 0 0\n");
+        var sut = CreateRealCpuService();
+
+        // Act — two samples with identical values
         await sut.SampleAsync(CancellationToken.None);
-        Assert.Equal(1, _buffer.Count);  // resumed
+        await sut.SampleAsync(CancellationToken.None);
+
+        // Assert — second reading returns 0.0 because deltaTotal == 0
+        var readings = _buffer.GetAll();
+        Assert.Equal(0.0, readings[0].CpuUsagePercent);
+        Assert.Equal(0.0, readings[1].CpuUsagePercent);
     }
 }
