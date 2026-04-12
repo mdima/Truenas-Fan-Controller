@@ -160,4 +160,57 @@ public class HardwareStartupValidatorSshTests
 
         Assert.False(_startupStatus.HasError);
     }
+
+    // -----------------------------------------------------------------------
+    // Retry loop integration — transient failure fires BeginRetryLoopAsync
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public async Task StartAsync_WhenSocketException_CallsBeginRetryLoopAsync()
+    {
+        _ssh.ConnectAsync(Arg.Any<CancellationToken>())
+            .ThrowsAsync(new SocketException());
+
+        var stoppingCts = new CancellationTokenSource();
+        _lifetime.ApplicationStopping.Returns(stoppingCts.Token);
+
+        _ssh.BeginRetryLoopAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+
+        var sut = CreateValidator();
+        await sut.StartAsync(CancellationToken.None);
+
+        await _ssh.Received(1).BeginRetryLoopAsync(stoppingCts.Token);
+    }
+
+    [Fact]
+    public async Task StartAsync_WhenSocketException_SubscribesToConnectionStateChanged_AndClearsErrorOnReconnect()
+    {
+        _ssh.ConnectAsync(Arg.Any<CancellationToken>())
+            .ThrowsAsync(new SocketException());
+        _lifetime.ApplicationStopping.Returns(new CancellationTokenSource().Token);
+        _ssh.BeginRetryLoopAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+
+        var sut = CreateValidator();
+        await sut.StartAsync(CancellationToken.None);
+
+        // Status is in error state after startup failure
+        Assert.True(_startupStatus.HasError);
+
+        // Simulate reconnect event — the handler should call ClearError
+        _ssh.ConnectionStateChanged += Raise.Event<EventHandler<bool>>(this, true);
+
+        Assert.False(_startupStatus.HasError);
+    }
+
+    [Fact]
+    public async Task StartAsync_WhenSshAuthFailed_DoesNotCallBeginRetryLoopAsync()
+    {
+        _ssh.ConnectAsync(Arg.Any<CancellationToken>())
+            .ThrowsAsync(new Renci.SshNet.Common.SshAuthenticationException("auth failed"));
+
+        var sut = CreateValidator();
+        await sut.StartAsync(CancellationToken.None);
+
+        await _ssh.DidNotReceive().BeginRetryLoopAsync(Arg.Any<CancellationToken>());
+    }
 }
