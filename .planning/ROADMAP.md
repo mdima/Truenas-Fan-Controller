@@ -78,7 +78,10 @@ Plans:
   3. The reconnect guard is unit tested — concurrent ErrorOccurred events do not spawn duplicate reconnect loops
   4. MonitoringService and FanControlService disconnect behavior is unit tested — skip, reject, resume
   5. Dashboard state transitions are bUnit tested — connected -> disconnected -> reconnecting -> connected
-**Plans**: TBD
+**Plans**: 2 plans
+Plans:
+- [ ] 08-01-PLAN.md — Package upgrades (bUnit 2.7.2, coverlet 8.0.1, Test.Sdk 18.4.0, xunit.runner.vs 3.1.5) + TestContext to BunitContext migration
+- [ ] 08-02-PLAN.md — Coverage gap closure: ReadCpuUsageAsync, probe helpers, FanControlService disconnect, SafetyLifecycleService StopAsync, HwmonDetector
 
 ## Progress
 
@@ -92,4 +95,4 @@ Plans:
 | 5. SSH Resilience Core | v1.1 | 2/2 | Complete    | 2026-04-12 |
 | 6. Service Resilience | v1.1 | 1/1 | Complete    | 2026-04-12 |
 | 7. Dashboard Reconnect UI | v1.1 | 0/2 | Not started | - |
-| 8. Test Coverage | v1.1 | 0/? | Not started | - |
+| 8. Test Coverage | v1.1 | 0/2 | Not started | - |
