@@ -23,7 +23,7 @@
 **Milestone Goal:** Make the application production-resilient against SSH outages and establish near 100% test coverage across all production code.
 
 - [x] **Phase 5: SSH Resilience Core** - Retry loop, auth vs transient failure distinction, StartupStatus.ClearError (completed 2026-04-12)
-- [ ] **Phase 6: Service Resilience** - MonitoringService silent skip and auto-resume on reconnect
+- [x] **Phase 6: Service Resilience** - MonitoringService silent skip and auto-resume on reconnect (completed 2026-04-12)
 - [ ] **Phase 7: Dashboard Reconnect UI** - Visible reconnecting banner and state transitions
 - [ ] **Phase 8: Test Coverage** - Updated test packages and near 100% unit/bUnit test coverage
 
@@ -52,7 +52,7 @@ Plans:
   3. FanControlService rejects PWM writes while disconnected without crashing or logging errors
 **Plans**: 1 plan
 Plans:
-- [ ] 06-01-PLAN.md — MonitoringService ISshConnectionManager guard + disconnect/resume tests
+- [x] 06-01-PLAN.md — MonitoringService ISshConnectionManager guard + disconnect/resume tests
 
 ### Phase 7: Dashboard Reconnect UI
 **Goal**: Users see a visible reconnecting state in the dashboard when SSH is disconnected, and the UI transitions smoothly back to normal when connection is restored
@@ -87,6 +87,6 @@ Plans:
 | 3. Blazor Dashboard | v1.0 | 3/3 | Complete | 2026-03-04 |
 | 4. Docker Deployment | v1.0 | 2/2 | Complete | 2026-03-04 |
 | 5. SSH Resilience Core | v1.1 | 2/2 | Complete    | 2026-04-12 |
-| 6. Service Resilience | v1.1 | 0/1 | Not started | - |
+| 6. Service Resilience | v1.1 | 1/1 | Complete    | 2026-04-12 |
 | 7. Dashboard Reconnect UI | v1.1 | 0/? | Not started | - |
 | 8. Test Coverage | v1.1 | 0/? | Not started | - |
