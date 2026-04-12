@@ -62,7 +62,10 @@ Plans:
   1. A visible reconnecting banner appears in the dashboard when SSH is disconnected and retrying
   2. The banner disappears and the dashboard returns to normal operation when SSH reconnects
   3. The dashboard transitions correctly through all states: connected -> disconnected -> reconnecting -> connected
-**Plans**: TBD
+**Plans**: 2 plans
+Plans:
+- [ ] 07-01-PLAN.md — IsAuthFailed interface contract + reconnect CSS styles + MainLayout dot-reconnecting state
+- [ ] 07-02-PLAN.md — Index.razor reconnect banner logic + bUnit tests for all state transitions
 **UI hint**: yes
 
 ### Phase 8: Test Coverage
@@ -88,5 +91,5 @@ Plans:
 | 4. Docker Deployment | v1.0 | 2/2 | Complete | 2026-03-04 |
 | 5. SSH Resilience Core | v1.1 | 2/2 | Complete    | 2026-04-12 |
 | 6. Service Resilience | v1.1 | 1/1 | Complete    | 2026-04-12 |
-| 7. Dashboard Reconnect UI | v1.1 | 0/? | Not started | - |
+| 7. Dashboard Reconnect UI | v1.1 | 0/2 | Not started | - |
 | 8. Test Coverage | v1.1 | 0/? | Not started | - |
