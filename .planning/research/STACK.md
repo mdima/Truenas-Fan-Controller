@@ -1,174 +1,228 @@
 # Stack Research
 
-**Domain:** Lightweight NAS hardware monitoring and fan control web dashboard
-**Researched:** 2026-03-03
-**Confidence:** HIGH — all versions verified against PyPI and official sources
+**Domain:** .NET 10 Blazor Server — SSH connection retry and test coverage additions
+**Researched:** 2026-04-12
+**Confidence:** HIGH — all versions verified against NuGet and official sources
 
-## Recommended Stack
+## Context: What Already Exists
 
-### Core Technologies
+This milestone adds to an existing .NET 10 / Blazor Server project. The production stack
+(.NET 10, Blazor Server, SSH.NET 2025.0.0, SignalR) is validated and not under review.
+The test project already has: xUnit 2.9.3, NSubstitute 5.3.0, bUnit 2.5.3,
+coverlet.collector 6.0.4, Microsoft.NET.Test.Sdk 17.14.1.
 
-| Technology | Version | Purpose | Why Recommended |
-|------------|---------|---------|-----------------|
-| Python | 3.12.x | Runtime | Slim Docker image widely available; 3.12 is the stable LTS-equivalent with full security patches as of early 2026. 3.13 exists but 3.12-slim images are more battle-tested in container deployments. |
-| FastAPI | 0.135.1 | HTTP API framework | Industry standard for lightweight async Python APIs. Native SSE support added in 0.135.0 (released Feb 2026). Automatic OpenAPI docs included at zero cost. Pydantic v2 validation built in. Far less ceremony than Flask for JSON APIs. |
-| Uvicorn | 0.41.0 | ASGI server | The only production-grade ASGI server for FastAPI. Single-process mode is correct for single-container homelab deployment — no Gunicorn needed here. Uvicorn 0.41.0 released Feb 16, 2026. |
-| psutil | 7.2.2 | Hardware sensor reads | The standard library for CPU/memory/temperature/fan queries from Python. `sensors_temperatures()` and `sensors_fans()` abstract over sysfs cleanly. 30M+ weekly downloads. Verified stable, no known CVEs. |
-| python-dotenv | 1.2.2 | Environment variable loading | Reads `.env` file for configurable hwmon paths. 12-factor compliant. Simple, zero magic. Latest release Mar 1, 2026. |
-| pydantic | 2.12.5 | Request/response validation | FastAPI requires Pydantic >=2.7.0 (v1 dropped in FastAPI 0.126.0). PWM range clamping and input validation are free with Pydantic models. |
-| pydantic-settings | 2.13.1 | Settings management | Reads env vars and `.env` file into a typed `Settings` model. Better than bare `os.environ` for configurable hwmon paths. Latest release Feb 19, 2026. |
+This document answers: what does the test toolchain need updating, and should Polly be
+added for retry logic?
 
-### Supporting Libraries
+---
 
-| Library | Version | Purpose | When to Use |
-|---------|---------|---------|-------------|
-| python-multipart | >=0.0.18 | Form parsing for FastAPI | Required if any form submission is used. Include defensively since FastAPI[standard] pulls it in anyway. |
-| httptools | >=0.6.4 | Fast HTTP parsing for Uvicorn | Included via `uvicorn[standard]`. Gives 10-20% request throughput gain. Irrelevant at 2-3 second polling intervals but zero cost to include. |
-| uvloop | >=0.21.0 | Fast event loop for Uvicorn | Included via `uvicorn[standard]`. Only applies on Linux — exactly the deployment target. No Windows build needed, this is Docker-on-Linux. |
+## Decision 1: Polly vs. Manual Retry Loop for SSH Startup Reconnect
 
-### Frontend Technologies
+**Verdict: Do NOT add Polly. Use a manual loop with PeriodicTimer / Task.Delay.**
 
-| Technology | Version/Standard | Purpose | Why Recommended |
-|------------|-----------------|---------|-----------------|
-| HTML5 / CSS3 / Vanilla JS | Browser-native | Single-page dashboard | No build step, no npm, no node_modules — the container stays small and the Dockerfile stays simple. `fetch()` + `setInterval()` is the correct polling primitive for 2-3 second refresh cycles. Adding React/Vue would add complexity and build infrastructure with zero benefit for a single-page read-mostly dashboard. |
-| CSS Custom Properties | Browser-native | Dark theme variables | Avoids Tailwind/Bootstrap. A dozen CSS variables for colors and spacing is all that's needed. Mobile-friendly with Flexbox. |
-| ES Modules | Browser-native | JS code organization | `<script type="module">` in modern browsers. Allows splitting fetch logic, DOM updates, and slider debounce into separate logical blocks without a bundler. |
+The existing `SshConnectionManager.ReconnectWithBackoffAsync()` already implements
+exponential backoff for mid-run disconnects using a `while (!_isConnected)` loop with
+`Task.Delay`. The new startup retry need (retry ConnectAsync every 60-120s until
+successful) is the same pattern: a long-running reconnect loop, not a transient HTTP
+call.
 
-### Development Tools
+Polly is designed for short-term transient fault handling — its primary use case is
+retrying HTTP requests that fail due to brief network blips. It is not designed for
+open-ended, indefinite reconnection loops that run for minutes or hours. The overhead
+of adding the Polly dependency (3 NuGet packages: Polly.Core, Microsoft.Extensions.Http.Polly,
+and optionally Polly.Extensions) is not justified when `while + Task.Delay` achieves the
+same semantics with zero dependencies and is already the pattern used in
+`ReconnectWithBackoffAsync`.
 
-| Tool | Purpose | Notes |
-|------|---------|-------|
-| Docker | Container packaging | `python:3.12-slim` base image. Privileged mode required for sysfs PWM writes. Port 8080 exposed. |
-| docker-compose | Local development and deployment | Simplest way to manage env vars, port bindings, and privileged flag. Single `compose.yaml` file. |
-| `.env` file | hwmon path configuration | Variables: `FAN_PWM_PATH`, `FAN_RPM_PATH`, `CPU_TEMP_PATH`, `MIN_PWM`, `MAX_PWM`. Loaded by python-dotenv at startup. |
+Concretely: the `HardwareStartupValidator.StartAsync()` already catches SSH exceptions
+and writes to `StartupStatus`. The startup retry can be implemented by converting that
+one-shot connect attempt into a loop that retries until connected or the host shuts down.
+The `ISshConnectionManager` interface and `SshConnectionManager` need no structural
+changes — only the retry loop around `ConnectAsync()` at startup.
+
+**Only add Polly if:** The project later adopts `HttpClient`-based external calls
+(e.g., a TrueNAS REST API). It is the standard for HttpClient resiliency via
+`IHttpClientFactory`. That scenario does not apply here.
+
+---
+
+## Decision 2: Test Toolchain Updates
+
+### What to update in NasFanController.Tests.csproj
+
+The existing test packages are functional but several are behind current stable versions.
+
+| Package | Current | Latest Stable | Action |
+|---------|---------|--------------|--------|
+| `Microsoft.NET.Test.Sdk` | 17.14.1 | **18.4.0** | Update — major version bump |
+| `xunit.runner.visualstudio` | 3.1.4 | **3.1.5** | Update — minor, patch only |
+| `coverlet.collector` | 6.0.4 | **8.0.1** | Update — major version, net10 improvements |
+| `xunit` | 2.9.3 | 2.9.3 (v2) / v3 separate | Keep at 2.9.3 — see rationale below |
+| `NSubstitute` | 5.3.0 | 5.3.0 | Already current |
+| `bUnit` | 2.5.3 | **2.7.2** | Update — .NET 10 fixes |
+
+**xUnit v2 vs v3:** xUnit v3 is recommended for new projects in 2025, but the project
+already has a full xUnit v2 test suite. Migration to v3 is non-trivial (package names
+change from `xunit.*` to `xunit.v3.*`, test project must become an executable). There is
+also a confirmed ~80-90% performance regression running xUnit v3 on .NET 10 (open issue
+in the dotnet/runtime repository). Staying on xUnit 2.9.3 is the correct decision for
+this milestone. The v2 series receives security fixes. Migrate to v3 in a future
+milestone when the .NET 10 regression is resolved.
+
+**Microsoft.NET.Test.Sdk 18.x and coverlet.collector 8.0.1:** The test project uses
+the VSTest infrastructure (not the newer Microsoft Testing Platform). This combination
+is fully compatible: `coverlet.collector` 8.0.1 works with VSTest-based xUnit 2.x and
+`dotnet test --collect:"XPlat Code Coverage"`. The newer `coverlet.MTP` package is only
+needed when migrating to Microsoft Testing Platform (xUnit v3 MTP mode), which this
+milestone does not do.
+
+### New Tool: dotnet-reportgenerator-globaltool (developer machine only)
+
+| Tool | Version | Purpose |
+|------|---------|---------|
+| `dotnet-reportgenerator-globaltool` | **5.5.4** | Converts Cobertura XML to HTML coverage report |
+
+Install as a global dotnet tool on developer machines (not in the csproj). Used to
+visualize which lines/branches are covered after running `dotnet test`. Not needed in
+CI unless HTML reports are a requirement (Cobertura XML alone is enough for most pipelines).
+
+---
+
+## Recommended Stack Changes
+
+### Test Project: NasFanController.Tests.csproj
+
+#### Update existing packages
+
+| Package | From | To | Why |
+|---------|------|----|-----|
+| `Microsoft.NET.Test.Sdk` | 17.14.1 | **18.4.0** | Latest stable; aligns with coverlet 8.0.1 requirements |
+| `xunit.runner.visualstudio` | 3.1.4 | **3.1.5** | Bug fixes in Azure DevOps reporter, no breaking changes |
+| `coverlet.collector` | 6.0.4 | **8.0.1** | Major version improves .NET 10 coverage accuracy; published 2026-03-17 |
+| `bUnit` | 2.5.3 | **2.7.2** | Adds `InvokeConstructorAsync` support for .NET 10, drops pre-.NET 8 targets |
+
+#### Keep as-is
+
+| Package | Version | Why |
+|---------|---------|-----|
+| `xunit` | 2.9.3 | Migrating to v3 is out of scope; v2 is stable and receives security fixes |
+| `NSubstitute` | 5.3.0 | Already current; community consensus is NSubstitute over Moq for new code |
+
+### Production Project: NasFanController.csproj
+
+No new packages needed. The SSH retry at startup is implemented with `while + Task.Delay`
+inside the existing `HardwareStartupValidator` or a new `SshConnectionState` service.
+No library dependency required.
+
+### Developer Machine (global dotnet tool)
+
+```bash
+dotnet tool install -g dotnet-reportgenerator-globaltool --version 5.5.4
+```
+
+---
 
 ## Installation
 
+```xml
+<!-- NasFanController.Tests.csproj — updated package references -->
+<PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.4.0" />
+<PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+<PackageReference Include="coverlet.collector" Version="8.0.1" />
+<PackageReference Include="bunit" Version="2.7.2" />
+
+<!-- Unchanged -->
+<PackageReference Include="xunit" Version="2.9.3" />
+<PackageReference Include="NSubstitute" Version="5.3.0" />
+```
+
 ```bash
-# requirements.txt — pin exact versions for reproducible container builds
-fastapi==0.135.1
-uvicorn[standard]==0.41.0
-psutil==7.2.2
-python-dotenv==1.2.2
-pydantic==2.12.5
-pydantic-settings==2.13.1
+# Run tests with coverage (VSTest / coverlet.collector integration)
+dotnet test --collect:"XPlat Code Coverage"
+
+# Generate HTML report from the coverage output (developer machine)
+reportgenerator \
+  -reports:"tests/NasFanController.Tests/TestResults/**/coverage.cobertura.xml" \
+  -targetdir:"coveragereport" \
+  -reporttypes:Html
 ```
 
-```dockerfile
-# Dockerfile
-FROM python:3.12-slim
-
-WORKDIR /app
-
-# Layer caching: copy requirements first, install, then copy code
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-COPY . .
-
-# Run as non-root where possible
-# NOTE: privileged mode is set at docker run / compose level, not here
-EXPOSE 8080
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]
-```
-
-```yaml
-# compose.yaml
-services:
-  fan-controller:
-    build: .
-    ports:
-      - "8080:8080"
-    env_file: .env
-    privileged: true          # Required for sysfs PWM writes
-    restart: unless-stopped
-```
+---
 
 ## Alternatives Considered
 
 | Recommended | Alternative | When to Use Alternative |
 |-------------|-------------|-------------------------|
-| FastAPI | Flask | If the team has deep Flask experience and prefers synchronous code. Flask 3.x now supports async but lacks automatic validation and OpenAPI. No benefit over FastAPI for this use case. |
-| FastAPI | Starlette (raw) | If FastAPI's automatic validation overhead mattered — it doesn't at homelab scale. FastAPI is just Starlette + Pydantic, so there is no reason to drop to raw Starlette. |
-| Uvicorn (single process) | Gunicorn + UvicornWorker | If multi-core CPU throughput were needed. A homelab fan controller serving 1-2 browsers does not need multiple workers. Single process is simpler and easier to reason about. |
-| python:3.12-slim | python:3.12-alpine | Alpine uses musl libc. psutil builds from source on Alpine (no pre-built wheel), adding build time and potential compatibility issues with kernel sensor interfaces. Slim Debian is the correct choice. |
-| python:3.12-slim | python:3.13-slim-trixie | 3.13 is available but 3.12 has more community-tested slim images as of early 2026. Upgrade when 3.12 reaches end-of-life (Oct 2028). |
-| Vanilla HTML/CSS/JS | React / Vue / Svelte | Appropriate if the UI had multiple complex interactive views, client-side routing, or shared state. A single-page fan speed slider with 3 stat displays does not justify a frontend framework and build pipeline. |
-| Vanilla HTML/CSS/JS | HTMX | Reasonable alternative if server-side HTML rendering is preferred. HTMX adds ~14KB and enables polling with `hx-trigger="every 2s"`. Perfectly valid, but the stated constraint is plain HTML/CSS/JS. |
-| pydantic-settings | bare os.environ | pydantic-settings gives typed, validated config with default values in one class. Bare `os.environ.get()` calls scattered through the code are harder to audit and test. |
-| psutil | direct sysfs reads | Direct `/sys/class/hwmon/*/temp*_input` reads work. psutil is preferred for temperature and fan RPM reads because it handles path discovery and unit conversion. Direct sysfs writes are still required for PWM control since psutil has no write API. |
+| Manual `while + Task.Delay` | Polly retry pipeline | Only if project adopts `HttpClient` for REST calls — Polly is the HttpClient standard. Not appropriate for long-running SSH reconnect loops. |
+| `coverlet.collector` 8.0.1 | `coverlet.MTP` | Only if migrating to Microsoft Testing Platform (xUnit v3 MTP mode). Incompatible with VSTest infrastructure. |
+| xUnit 2.9.3 (keep) | Upgrade to xUnit v3 | Future milestone, after the .NET 10 ~80-90% performance regression is resolved in the dotnet/runtime repository. |
+| NSubstitute 5.3.0 (keep) | Moq | NSubstitute is already in use; do not mix frameworks. The 2023 Moq SponsorLink controversy damaged community trust; NSubstitute is the preferred choice for new .NET projects in 2025-2026. |
+| `dotnet-reportgenerator-globaltool` | VS Code coverage extension | ReportGenerator produces standalone HTML readable anywhere; useful for CI artifacts too. VS extensions require IDE context. |
 
-## What NOT to Use
+---
+
+## What NOT to Add
 
 | Avoid | Why | Use Instead |
 |-------|-----|-------------|
-| Alpine base image | musl libc breaks psutil wheel resolution. Falls back to building from source — slower builds, potential sensor interface quirks | `python:3.12-slim` (Debian-based) |
-| Pydantic v1 | Dropped in FastAPI 0.126.0+. No longer supported by Pydantic team for Python 3.14+. Dead end. | Pydantic v2 (included with FastAPI 0.135.1) |
-| Gunicorn | Unnecessary complexity for a single-container homelab deployment. Gunicorn managed Uvicorn workers before Uvicorn gained its own worker management — that era is over. | `uvicorn` directly |
-| WebSockets | Bidirectional protocol overkill for server-to-client dashboard updates. Higher complexity, no benefit over polling at 2-3 second intervals. | REST polling with `fetch` + `setInterval`, or FastAPI native SSE if push is preferred |
-| SQLite / any database | The project explicitly out-of-scopes historical data storage. A database adds operational overhead (migrations, backups, Docker volume) for zero user value in v1. | In-memory state only |
-| Redis | No inter-process communication needed. Single Uvicorn process, no background worker bus. | In-process Python dict / deque for any ephemeral state |
-| lm-sensors (CLI tool) | Requires installing `lm-sensors` package in the container and parsing CLI output. psutil wraps the same sysfs data without the extra package. | psutil for reads; direct sysfs writes for PWM |
-| nginx reverse proxy | Adds container complexity. For a homelab dashboard on a trusted network, Uvicorn serves HTTP directly on port 8080 without a reverse proxy. | Uvicorn directly |
-| `fastapi[standard]` meta-package | Pulls in `fastapi-cli`, `email-validator`, `jinja2`, `python-multipart` — most of which are unused here. Pin individual packages for a leaner container. | Pin `fastapi`, `uvicorn[standard]`, and only what is needed |
+| `Polly` / `Microsoft.Extensions.Http.Polly` | Designed for transient HTTP retries, not indefinite SSH reconnect loops. Adds 3 packages and `ResiliencePipelineBuilder` ceremony for what `while + Task.Delay` does in 10 lines. | Manual backoff loop with `Task.Delay` — already in `SshConnectionManager` |
+| `Moq` | Already using NSubstitute; mixing frameworks creates confusion. Moq had a SponsorLink controversy in 2023 that damaged trust. | NSubstitute 5.3.0 (already present) |
+| xUnit v3 packages (`xunit.v3.*`) | .NET 10 performance regression (~80-90% slowdown) is unresolved. Migration requires significant test project restructuring (executable model). | xUnit 2.9.3 until regression is fixed |
+| `coverlet.MTP` | Only for Microsoft Testing Platform; breaks VSTest-based `dotnet test` workflow. | `coverlet.collector` 8.0.1 for the existing VSTest setup |
+| `FluentAssertions` | xUnit's built-in assertions (`Assert.*`) are sufficient for this project's test patterns. Adding FluentAssertions is a style preference, not a capability gap. | xUnit built-in assertions |
+| `AutoFixture` | Test data generation library. The existing tests use explicit test data, which is clearer for a domain with small, constrained input ranges (PWM 0-255, temps in millidegrees). | Manual test data in constructors / helper methods |
 
-## Stack Patterns by Variant
+---
 
-**If the project later adds automatic fan curves (PID controller):**
-- Add `asyncio.create_task()` background loop in FastAPI lifespan
-- No additional libraries needed — Python's async machinery handles this
+## Integration with Existing SshConnectionManager
 
-**If the project later needs historical data (not in scope for v1):**
-- Add `SQLite` via `aiosqlite` + `databases` for async access
-- Or `InfluxDB` + `Grafana` for time-series dashboarding
-- Do not retrofit into v1; design as a separate service
+The new startup retry logic requires no changes to `ISshConnectionManager` or
+`SshConnectionManager`. The retry loop belongs in one of two places:
 
-**If multi-NAS support is ever added:**
-- Promote hwmon paths from env vars to a YAML/TOML config file
-- Consider `tomllib` (stdlib in Python 3.11+, no extra dependency)
+1. **Inside `HardwareStartupValidator.StartAsync()`** — wrap the existing `ConnectAsync`
+   call in a `while` loop with `Task.Delay`. Simplest, colocated with startup logic.
 
-**If the frontend ever needs more than one page:**
-- Add HTMX for server-side rendering approach (minimal JS)
-- Or Alpine.js (~15KB) for reactive state without a build step
-- Full React/Vue only if 5+ pages with complex shared state
+2. **New `ConnectionStateService` singleton** — owns the retry loop and exposes
+   `ConnectionState` (Connected / Connecting / Failed) as a Blazor-subscribable event.
+   This is needed for the dashboard reconnection status indicator feature anyway.
 
-## Version Compatibility
+Option 2 is recommended because the v1.1 milestone also requires a **dashboard
+reconnection status indicator**, which means Blazor components need to observe
+connection state. A `ConnectionStateService` that publishes state changes (analogous to
+`DashboardNotificationService`) cleanly separates this concern from the validator.
+
+The existing `FakeSshClientAdapter` in the test project (already implemented inline in
+`SshConnectionManagerTests.cs`) remains the correct pattern for testing connection
+manager behavior without real SSH. NSubstitute's `Substitute.For<ISshConnectionManager>()`
+is sufficient for testing services that consume the connection manager.
+
+---
+
+## Version Compatibility Matrix
 
 | Package | Compatible With | Notes |
-|---------|-----------------|-------|
-| fastapi==0.135.1 | pydantic>=2.7.0 | Pydantic v1 fully dropped. Do not mix. |
-| fastapi==0.135.1 | starlette>=0.46.0 | Pulled automatically as dependency. Required for SSE and exception unwrapping. |
-| uvicorn==0.41.0 | Python>=3.10 | Tested on Python 3.12 — the recommended runtime. |
-| psutil==7.2.2 | Python>=3.6, CPython + PyPy | No known issues with Python 3.12 slim container. |
-| python:3.12-slim | TrueNAS SCALE (Linux/Docker) | Debian glibc is compatible with TrueNAS SCALE's Linux kernel sysfs interface. |
+|---------|----------------|-------|
+| `coverlet.collector` 8.0.1 | `Microsoft.NET.Test.Sdk` >=17.x | Requires SDK 8.0.414 or newer; net10.0 computed compatible |
+| `coverlet.collector` 8.0.1 | xUnit 2.9.3 via VSTest | Not compatible with MTP mode — this project does not use MTP |
+| `bUnit` 2.7.2 | net10.0 | Explicitly adds net10.0 target; fixes `InvokeConstructorAsync` for .NET 10 |
+| `xunit.runner.visualstudio` 3.1.5 | xUnit 2.9.3 | Backward-compatible; runs v1, v2, and v3 tests |
+| `Microsoft.NET.Test.Sdk` 18.4.0 | `coverlet.collector` 8.0.1 | Released 2026-04-07; verified compatible with coverlet VSTest integration |
 
-## hwmon Path Strategy
-
-This is the single most hardware-specific concern. hwmon indices (`hwmon0`, `hwmon1`, etc.) are assigned at kernel module load order and can shift between reboots or kernel updates.
-
-**Correct approach:**
-1. Ship a `detect_paths.py` utility script that scans `/sys/class/hwmon/*/name` and prints candidate paths
-2. Operator runs the script once, copies results into `.env`
-3. Container reads `.env` via pydantic-settings at startup
-4. Log the resolved paths on startup so the operator can verify
-
-**Do not** hardcode hwmon paths. **Do not** auto-detect at runtime without user confirmation — a wrong PWM path written at 255 on the wrong device is dangerous.
+---
 
 ## Sources
 
-- [PyPI — fastapi 0.135.1](https://pypi.org/project/fastapi/) — version and Python requirements verified
-- [PyPI — uvicorn 0.41.0](https://pypi.org/project/uvicorn/) — version verified
-- [PyPI — psutil 7.2.2](https://pypi.org/project/psutil/) — version verified
-- [PyPI — python-dotenv 1.2.2](https://pypi.org/project/python-dotenv/) — version verified
-- [PyPI — pydantic 2.12.5](https://pypi.org/project/pydantic/) — version verified
-- [PyPI — pydantic-settings 2.13.1](https://pypi.org/project/pydantic-settings/) — version verified
-- [FastAPI release notes — SSE native support in 0.135.0](https://fastapi.tiangolo.com/release-notes/) — HIGH confidence
-- [pythonspeed.com — Best Docker base image for Python (Feb 2026)](https://pythonspeed.com/articles/base-image-python-docker-images/) — MEDIUM confidence (independent expert analysis)
-- [FastAPI official docs — Server-Sent Events](https://fastapi.tiangolo.com/tutorial/server-sent-events/) — HIGH confidence
-- [Linux Kernel docs — pwm-fan driver](https://docs.kernel.org/hwmon/pwm-fan.html) — HIGH confidence
-- [ArchWiki — Fan speed control](https://wiki.archlinux.org/title/Fan_speed_control) — MEDIUM confidence (community-maintained, consistently accurate for hwmon)
-- [TrueNAS Docs — Custom App Screens](https://www.truenas.com/docs/scale/scaleuireference/apps/installcustomappscreens/) — HIGH confidence (privileged mode confirmed available in TrueNAS SCALE Docker)
+- [NuGet — Microsoft.NET.Test.Sdk 18.4.0](https://www.nuget.org/packages/microsoft.net.test.sdk) — version verified 2026-04-12
+- [NuGet — coverlet.collector 8.0.1](https://www.nuget.org/packages/coverlet.collector) — version verified 2026-04-12; net10.0 computed compatible confirmed
+- [NuGet — xunit.runner.visualstudio 3.1.5](https://www.nuget.org/packages/xunit.runner.visualstudio) — version verified 2026-04-12
+- [NuGet — bUnit 2.7.2](https://www.nuget.org/packages/bunit) — version verified 2026-04-12; .NET 10 support confirmed
+- [NuGet — NSubstitute 5.3.0](https://www.nuget.org/packages/NSubstitute) — already current, verified 2026-04-12
+- [NuGet — dotnet-reportgenerator-globaltool 5.5.4](https://www.nuget.org/packages/dotnet-reportgenerator-globaltool) — version verified 2026-04-12
+- [xUnit.net — What's New in v3](https://xunit.net/docs/getting-started/v3/whats-new) — v2 vs v3 architectural differences; stay-on-v2 rationale
+- [dotnet/runtime Issue #123124](https://github.com/dotnet/runtime/issues/123124) — xUnit v3 .NET 10 performance regression confirmed
+- [Polly docs — retry strategy](https://www.pollydocs.org/strategies/retry.html) — design intent is transient faults, not long-running reconnect loops; MEDIUM confidence (official docs)
+- [coverlet VSTestIntegration.md](https://github.com/coverlet-coverage/coverlet/blob/master/Documentation/VSTestIntegration.md) — VSTest vs MTP compatibility boundary confirmed
 
 ---
-*Stack research for: NAS Fan Controller Dashboard (FastAPI + Vanilla JS + Docker)*
-*Researched: 2026-03-03*
+*Stack research for: Truenas-Fan-Controller v1.1 — SSH retry and test coverage*
+*Researched: 2026-04-12*

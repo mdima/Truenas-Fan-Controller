@@ -1,8 +1,8 @@
 # Feature Research
 
-**Domain:** NAS Fan Controller / Hardware Monitoring Web Dashboard
-**Researched:** 2026-03-03
-**Confidence:** HIGH (grounded in live project requirements + ecosystem survey of truefan, iDRAC, Netdata, SpeedFan, FanControl, Glances, and community NAS forums)
+**Domain:** SSH connection retry resilience + test coverage for a .NET 10 Blazor Server hardware-control app
+**Researched:** 2026-04-12
+**Confidence:** HIGH (codebase fully read; patterns verified against official .NET docs and community practice)
 
 ---
 
@@ -14,20 +14,11 @@ Features users assume exist. Missing these = product feels incomplete.
 
 | Feature | Why Expected | Complexity | Notes |
 |---------|--------------|------------|-------|
-| Real-time temperature display | Core purpose of a monitoring dashboard; any hardware monitor shows this | LOW | Poll via `/sys/class/thermal/` or `psutil`; update every 2-3s is sufficient |
-| Color-coded temperature status | Industry-standard UX in SpeedFan, TG Pro, iDRAC, and every homelab tool; raw numbers without color require mental work | LOW | Green < 50°C, orange < 70°C, red >= 70°C matches typical server thresholds |
-| Current fan speed (RPM) display | Fan controller with no RPM readout is unusable; users cannot verify control input worked | LOW | Read from `/sys/class/hwmon/hwmon*/fan*_input` or `psutil.sensors_fans()` |
-| Manual fan speed control | The defining feature of the project; without it this is just a monitor | MEDIUM | PWM slider 0-255; debounce 500ms before applying to avoid rapid sysfs writes |
-| Minimum fan speed floor | Safety expectation from every fan control tool; fans stopping cold is a known failure mode | LOW | Enforce PWM >= 30 server-side; never trust client-sent values alone |
-| Low fan speed warning | Mirrors SpeedFan, iDRAC, and QNAP's own DSM behavior; silently running at low speed risks hardware | LOW | Warn in UI when PWM < 40; banner or color change on the slider is sufficient |
-| Auto-restore fan control on shutdown | Every serious fan control tool (Dell iDRAC Docker, fan2go, truefan) restores automatic mode on exit; crash-safety is expected | MEDIUM | Write `pwm1_enable=2` in SIGTERM/SIGINT handler and Docker STOPSIGNAL |
-| Input validation and PWM clamping | Server-side enforcement is a baseline security and safety expectation | LOW | Clamp to [floor, 255]; reject out-of-range; 400 on invalid input |
-| REST API for stats and control | Required for dashboard polling; implied by any web UI that isn't fully SSR | LOW | GET `/api/stats`, POST `/api/fan/pwm`, POST `/api/fan/restore` |
-| Responsive, mobile-friendly UI | Phone access from a server room or couch is a stated use case; single-column layout at small widths is expected | LOW | CSS media queries; no framework required for this scope |
-| Dark theme | Homelab dashboards default to dark; bright backgrounds on monitoring UIs cause eyestrain in dim server rooms | LOW | CSS custom properties; one theme is sufficient |
-| Fan speed change logging with timestamps | Audit trail expected by any sysadmin-oriented tool; helps diagnose "when did I last change this?" | LOW | Server-side log to stdout / container log; no database needed |
-| Configurable hardware paths | QNAP hwmon paths vary per-system and can shift on reboot; a hard-coded path is a non-starter | MEDIUM | Environment variables via `.env`; detection utility for initial setup |
-| Hardware path detection utility | Setup friction is high if users must manually discover hwmon paths; companion script expected alongside the main app | MEDIUM | One-shot Python script that walks `/sys/class/hwmon/` and prints candidates |
+| SSH retry on startup failure | Any production app that depends on a remote service must survive a cold-start race (NAS boots slower than the container). A permanent error banner requiring a manual container restart is not acceptable for a 24/7 homelab device | MEDIUM | Currently `HardwareStartupValidator` sets `StartupStatus.HasError` on first failure and returns — no retry. Must become a loop on a 60–120s cycle |
+| Dashboard reconnection status indicator | Users need to know whether silence is "connected and quiet" vs "disconnected and dead" — without it they cannot distinguish working from broken | LOW | `ISshConnectionManager.IsConnected` exists; `Index.razor` already reads it and applies `disconnected-dimmed` CSS class and disables controls. The gap is a visible human-readable banner when SSH is down, distinct from the startup error banner |
+| Automatic control re-enable on reconnect | If SSH reconnects but the UI never refreshes, controls remain disabled and data stays stale. Users expect the app to recover transparently | MEDIUM | `ReconnectWithBackoffAsync` in `SshConnectionManager` already reconnects mid-run disconnects; but it emits no event. `Index.razor` updates `_isConnected` only inside `OnReadingReceived` — if monitoring is paused, the UI never transitions back to connected |
+| Unit tests for retry state machine | Retry logic with backoff, state transitions, and concurrency must have deterministic tests — it is easy to introduce a silent race or an infinite loop | MEDIUM | `SshConnectionManagerTests` covers `IsConnected` state and backoff math (`ComputeBackoffDelays`); gap is testing that a reconnect event propagates to re-enable the UI |
+| Unit tests for `HardwareStartupValidator` retry path | Any new startup retry behavior must have explicit test coverage; the validator already has good coverage of the no-retry failure modes | MEDIUM | `HardwareStartupValidatorSshTests` has 6 tests covering SSH-first ordering and failure modes; new retry loop needs matching tests before the code ships |
 
 ### Differentiators (Competitive Advantage)
 
@@ -35,13 +26,10 @@ Features that set the product apart. Not required, but valuable.
 
 | Feature | Value Proposition | Complexity | Notes |
 |---------|-------------------|------------|-------|
-| Debounced auto-apply slider | Fluid UX without extra "Apply" button click; most tools require explicit confirm; 500ms debounce is the right balance | LOW | JavaScript `setTimeout`/`clearTimeout` on `input` event; no extra UI chrome |
-| On-demand restore-to-auto endpoint | Lets users recover from manual override without restarting the container; not present in most basic fan control scripts | LOW | `POST /api/fan/restore`; sets `pwm1_enable=2`; zero hardware risk |
-| Polling-based live refresh with visible staleness indicator | Users know data is current; dashboards that silently go stale are frustrating | LOW | JS `setInterval` every 2-3s; timestamp on last update visible in UI |
-| Per-endpoint structured JSON responses | Makes future integrations (Home Assistant, scripts, curl) trivial; raw text APIs are a dead end | LOW | FastAPI returns Pydantic models; consistent shape across all endpoints |
-| Docker-native deployment with privileged access documented | The sysfs write requirement is non-obvious; documenting the privileged flag and volume mounts removes the most common setup failure | LOW | `compose.yml` with `privileged: true` and clear README section |
-| Expose on port 8080 with no auth required | Homelab-appropriate; no TLS/auth friction for a trusted LAN tool; `localhost:8080` or NAS-IP:8080 just works | LOW | Intentional scope choice; document the trust assumption explicitly |
-| CPU usage percentage display | Adds system context alongside temperature; makes it easier to correlate fan noise with workload | LOW | `psutil.cpu_percent(interval=None)` is non-blocking |
+| Reconnect attempt counter / countdown in UI | Users see "Retrying SSH connection... attempt 3 of N" or "Retry in 8s" rather than a static "Disconnected" message — actionable and reassuring | LOW | Requires exposing retry metadata from `SshConnectionManager` (attempt count, next-retry delay); `DashboardNotificationService` already has the event pattern to propagate it |
+| `OnReconnected` / `OnDisconnected` events on `ISshConnectionManager` | A push-based event lets `MonitoringService` and `Index.razor` react immediately without polling `IsConnected` every 3 seconds | LOW | Currently `Index.razor` reads `SshManager.IsConnected` only inside `OnReadingReceived`. If monitoring is paused during a disconnect, the UI never updates. An event on `DashboardNotificationService` (e.g., `OnConnectionChanged`) is the right integration layer — matches the existing `OnReading` pattern |
+| bUnit tests for connected→disconnected→reconnected state transitions | Tests that verify the reconnect banner appears when `IsConnected` is false, disappears on reconnect, and re-enables controls — currently absent from the test suite | LOW | `FanModeTests` already has `AllControls_AreDisabled_WhenDisconnected`; the gap is testing the transition back to connected after a simulated `OnConnectionChanged` event |
+| Clearable `StartupStatus` / `ConnectionStatus` singleton | Startup retry on success must be able to clear the error banner; currently `StartupStatus.HasError` is one-way (set to true, never reset) | LOW | Needs either `StartupStatus.ClearError()` or a new `ConnectionStatus` service that distinguishes startup errors (permanent) from connection state (transient) |
 
 ### Anti-Features (Commonly Requested, Often Problematic)
 
@@ -49,99 +37,65 @@ Features that seem good but create problems.
 
 | Feature | Why Requested | Why Problematic | Alternative |
 |---------|---------------|-----------------|-------------|
-| Historical data charting / time-series storage | Users often ask "show me temperature over the last hour"; looks impressive in demos | Requires a database (SQLite/InfluxDB) and a charting library, multiplying container size and complexity; the project's value is real-time, not forensics | If needed post-MVP, expose the `/api/stats` endpoint to Prometheus and use Grafana for historical charts — zero changes to this codebase |
-| Automatic fan curves / PID controller | Sounds like the natural next step after manual PWM; prevents overheating automatically | High complexity, hardware-specific tuning required, wrong curve = hardware damage; the QNAP TS-469L's stock firmware handles automatic mode correctly when `pwm1_enable=2` | Restore automatic mode (`pwm1_enable=2`) when no longer in manual override; let the hardware controller handle curves |
-| Multi-NAS / multi-host support | "What if I add another NAS?" is a common scope creep question | Requires agent architecture, per-host config, aggregation layer; doubles codebase complexity for a homelab-only tool | Single-host; deploy separate containers for separate hosts |
-| User authentication | Security-conscious users reflexively want login screens | Adds sessions, password storage, and HTTPS requirements; homelab on a trusted LAN does not need this; it is complexity for zero security gain on a private network | Document that the app is designed for trusted LAN deployment only; use network-level controls (firewall rules) if needed |
-| SNMP or IPMI integration | Enterprise-adjacent users want standards-based monitoring | The QNAP TS-469L and TrueNAS SCALE have direct hwmon/sysfs access that is simpler, faster, and more reliable than SNMP polling or IPMI for this use case | Direct sysfs / `psutil` reads are sufficient and already the chosen path |
-| WebSocket / server-sent events for push updates | Real-time push sounds better than polling | Adds connection state management, reconnect logic, and CORS complexity; polling every 2-3s is indistinguishable from push at this cadence | `setInterval` polling via `fetch` is reliable, simple, and sufficient |
-| Mobile app (iOS/Android) | "Can I get an app?" is a natural request for any dashboard | Entire separate codebase; the responsive web dashboard already works on mobile browsers | Dark-themed, mobile-responsive HTML dashboard loads correctly in mobile browser; add to home screen as PWA if desired |
-| Notifications / alerting (email, webhook) | Users want to know when temperature is critical | Adds outbound network calls, config for credentials, and failure paths; out-of-scope for a display dashboard | Color-coded display and the low-fan warning are in-scope visual alerts; for proactive alerting, export metrics to Netdata/Grafana which already handle alerting |
+| Polly integration for SSH retry | Polly is the standard .NET resilience library and feels like the correct tool | Polly is optimized for HTTP/gRPC pipelines via `IHttpClientFactory`. Wiring it to a raw `SshClient` requires building a custom `ResiliencePipeline` with no meaningful gain over the hand-rolled backoff already in `ReconnectWithBackoffAsync`. Adds a NuGet dependency and indirection for zero net benefit | Keep the hand-rolled exponential backoff already in `ComputeBackoffDelays` — it is simple, deterministic, and already tested |
+| Blazor SignalR reconnect UI (`components-reconnect-*`) | Blazor ships a built-in reconnect overlay; might seem like it covers SSH disconnect too | Blazor SignalR reconnect and SSH reconnect are orthogonal: the SignalR circuit can be alive while SSH is down, and vice versa. Conflating them will mislead users (the app appears "connected" via SignalR but cannot read hardware) | Keep them separate: Blazor manages its own circuit; `SshConnectionManager` manages SSH; `DashboardNotificationService` propagates SSH state to the UI via `OnConnectionChanged` |
+| Integration tests that open a real SSH connection | True end-to-end confidence seems to require a live NAS target | Requires a live TrueNAS host with known credentials — not repeatable in CI, slow, and inherently flaky | Keep all SSH interaction behind `ISshClientAdapter` and `ISshConnectionManager`; mock at the boundary; label any tests that need live hardware as manual smoke tests |
+| 100% code coverage as a target | Coverage metrics look good and encourage thorough testing | Pursuing 100% forces testing trivial property getters, framework-generated code, and error paths that cannot be exercised without heroic faking. It inflates test suite size without improving confidence | Target meaningful behavior coverage: every branch in retry logic, every state transition in `SshConnectionManager`, every rendering condition in `Index.razor` that changes visible output |
+| Exposing retry state via a REST endpoint | Operator tooling (health checks, external dashboards) might want SSH status | Adds an API surface the project explicitly ruled out (PROJECT.md: "No REST API — Blazor DI sufficient") | Expose retry state as a Blazor-injectable singleton; `Index.razor` subscribes directly via DI |
 
 ---
 
 ## Feature Dependencies
 
 ```
-[Hardware Path Detection Utility]
-    └──required-before──> [Configurable Hardware Paths via .env]
-                              └──required-before──> [Fan RPM Display]
-                              └──required-before──> [Temperature Display]
-                              └──required-before──> [PWM Slider Control]
+[SSH startup retry (HardwareStartupValidator loop)]
+    └──requires──> [Clearable StartupStatus or new ConnectionStatus singleton]
+                       └──enables──> [Dashboard error banner clears on reconnect]
 
-[REST API (GET /api/stats)]
-    └──required-before──> [Dashboard Polling / Live Refresh]
-                              └──enhances──> [Color-coded Temperature Display]
-                              └──enhances──> [Fan RPM Display]
-                              └──enhances──> [CPU Usage Display]
+[OnReconnected / OnDisconnected events on SshConnectionManager]
+    └──enables──> [DashboardNotificationService.OnConnectionChanged event]
+                       └──enables──> [Dashboard reconnect status indicator (push-based, not polled)]
+                       └──enables──> [Automatic control re-enable on reconnect]
+                       └──enables──> [bUnit reconnect-state component tests (need markup to assert against)]
 
-[REST API (POST /api/fan/pwm)]
-    └──required-before──> [PWM Slider Control]
-                              └──requires──> [Minimum Fan Speed Floor (server-side)]
-                              └──requires──> [Input Validation / PWM Clamping]
-                              └──enhances──> [Debounced Auto-Apply]
-                              └──triggers──> [Fan Speed Change Logging]
+[HardwareStartupValidator retry tests]
+    └──requires──> [HardwareStartupValidator retry feature (code must exist before tests)]
 
-[REST API (POST /api/fan/restore)]
-    └──required-before──> [On-Demand Restore-to-Auto Endpoint]
-
-[Auto-Restore on Container Shutdown]
-    └──independent-of──> [On-Demand Restore Endpoint]
-    └──both-write──> [pwm1_enable=2]
-
-[Low Fan Speed Warning]
-    └──requires──> [PWM Slider Control]
-    └──enhances──> [Fan RPM Display]
-
-[Minimum Fan Speed Floor]
-    └──conflicts-with──> [Full range 0-255 slider without floor]
+[bUnit reconnect-state component tests]
+    └──requires──> [Dashboard reconnect status indicator (markup must exist before assertions)]
 ```
 
 ### Dependency Notes
 
-- **Hardware Path Detection requires manual run before .env is configured:** The detection utility is a setup prerequisite, not a runtime dependency. It runs once on the host and produces the values placed in `.env`.
-- **Minimum Fan Speed Floor requires server-side enforcement:** The slider can visually allow low values, but the API must clamp before writing to sysfs. Client-side enforcement alone is unsafe.
-- **Auto-Restore on Shutdown is independent of On-Demand Restore:** Both write `pwm1_enable=2`, but one fires on SIGTERM and the other on explicit API call. They share the implementation but have separate triggers.
-- **Fan Speed Change Logging enhances debugging:** Every `/api/fan/pwm` call should log timestamp + PWM value. This is a side effect of control, not a separate feature requiring its own phase.
-- **Color-coded temperature display requires the polling loop:** The thresholds must be evaluated in JavaScript on each refresh, not statically at page load.
+- **Startup retry requires clearable error state:** `StartupStatus.HasError` is currently one-way. If `HardwareStartupValidator` retries and succeeds, the error banner must disappear. Either add `ClearError()` to `StartupStatus` or introduce a `ConnectionStatus` service that tracks transient vs. permanent errors distinctly.
+- **UI reconnect update requires a push event, not polling:** `Index.razor` currently reads `SshManager.IsConnected` only inside `OnReadingReceived`. If monitoring is paused while SSH is down, that handler never fires, so the UI never transitions to disconnected. An `OnConnectionChanged` event on `DashboardNotificationService` is the correct fix — it mirrors the existing `OnReading` pattern and requires no new infrastructure.
+- **Monitoring resume is implicit:** `MonitoringService` uses a `PeriodicTimer` that keeps ticking through disconnects, logging a warning per failed sample. When SSH reconnects, the next tick succeeds automatically. The UI re-enable is the actual gap, not the monitoring logic itself.
+- **bUnit reconnect tests require markup first:** Cannot write assertions against a reconnect indicator banner that does not yet exist. These tests must come after the UI feature lands.
 
 ---
 
 ## MVP Definition
 
-### Launch With (v1)
+### Launch With (v1.1)
 
-Minimum viable product — validates that fan speed can be reliably read and manually controlled from a browser.
+Minimum set to make the app production-resilient as defined in PROJECT.md v1.1 goals.
 
-- [ ] Real-time CPU temperature with color coding (green/orange/red thresholds) — core value prop
-- [ ] CPU usage percentage display — low-cost context alongside temperature
-- [ ] Fan RPM display — verification that fan control is working
-- [ ] PWM slider (0-255) with debounced auto-apply and minimum floor enforcement — the defining feature
-- [ ] Low fan speed warning in UI — safety signal to the user
-- [ ] Auto-restore fan to automatic mode on container shutdown — safety net
-- [ ] On-demand restore-to-auto API endpoint — manual recovery without restart
-- [ ] REST API (GET /api/stats, POST /api/fan/pwm, POST /api/fan/restore) — enables the dashboard
-- [ ] Fan speed change logging to stdout — audit trail via container logs
-- [ ] Hardware path detection utility — setup enabler
-- [ ] Configurable hardware paths via .env — makes the project reusable
-- [ ] Dark-themed, mobile-responsive single-page dashboard — expected baseline UX
-- [ ] Docker container with privileged access and documented compose config — deployment story
+- [ ] **SSH retry on startup failure (60–120s cycle)** — Core v1.1 goal; without it, any network hiccup at container start requires manual user intervention
+- [ ] **Clearable error state** — Required by startup retry; `StartupStatus.ClearError()` or equivalent
+- [ ] **Dashboard reconnection status indicator** — Without visible state, users cannot distinguish "monitoring paused" from "app broken"
+- [ ] **Automatic control re-enable on reconnect** — Controls locked forever after any disconnect is a usability regression; reconnect must restore full interactivity
+- [ ] **Unit tests for `SshConnectionManager` retry-on-startup path** — Retry loops with backoff are too risky to ship without deterministic tests
+- [ ] **Unit tests for `HardwareStartupValidator` retry path** — New startup behavior needs matching coverage
 
-### Add After Validation (v1.x)
+### Add After Validation (v1.1+)
 
-Features to add once core control loop is working and stable.
-
-- [ ] Expose `/api/stats` in a Prometheus-compatible format — enables Grafana integration without changing the core; add when users want historical data
-- [ ] Persist last-applied PWM across container restarts — add if users report losing their preferred setting after restarts
-- [ ] Health check endpoint (`/healthz`) — add when deploying alongside uptime monitors like Uptime Kuma
+- [ ] **Reconnect attempt counter / countdown in UI** — Add after basic indicator is confirmed useful; requires retry metadata on `SshConnectionManager`
+- [ ] **bUnit tests for connected→disconnected→reconnected transitions** — Valuable; write after the indicator markup exists
 
 ### Future Consideration (v2+)
 
-Features to defer until the v1 is battle-tested.
-
-- [ ] Automatic fan curve (temperature-to-PWM mapping) — defer; the QNAP hardware's automatic mode is the safe fallback; introduce only if users report the automatic mode is insufficient
-- [ ] Multi-sensor support (disk temperatures, GPU) — defer; CPU temp is the primary concern; disk temps via `psutil` are addable but increase complexity for limited gain on v1
-- [ ] WebSocket push instead of polling — defer; 2-3s polling is indistinguishable from push at this scale; only revisit if server-side load becomes an issue
+- [ ] **Structured health check endpoint** — Only if the project ever exposes an API layer; ruled out in current scope
+- [ ] **Configurable retry intervals via env var** — 60–120s is appropriate for homelab; add only if users report it is too long/short
 
 ---
 
@@ -149,76 +103,47 @@ Features to defer until the v1 is battle-tested.
 
 | Feature | User Value | Implementation Cost | Priority |
 |---------|------------|---------------------|----------|
-| Temperature display with color coding | HIGH | LOW | P1 |
-| Fan RPM display | HIGH | LOW | P1 |
-| PWM slider with debounce and floor | HIGH | LOW | P1 |
-| Auto-restore on shutdown | HIGH | LOW | P1 |
-| REST API (stats + fan control) | HIGH | LOW | P1 |
-| Hardware path detection utility | HIGH | MEDIUM | P1 |
-| Configurable paths via .env | HIGH | LOW | P1 |
-| Docker deployment with privileged docs | HIGH | LOW | P1 |
-| Low fan speed warning | MEDIUM | LOW | P1 |
-| CPU usage display | MEDIUM | LOW | P1 |
-| Fan speed change logging | MEDIUM | LOW | P1 |
-| On-demand restore-to-auto endpoint | MEDIUM | LOW | P1 |
-| Dark theme + mobile responsive | MEDIUM | LOW | P1 |
-| Prometheus metrics endpoint | LOW | LOW | P2 |
-| Persist last PWM across restarts | LOW | LOW | P2 |
-| Health check endpoint | LOW | LOW | P2 |
-| Automatic fan curves | MEDIUM | HIGH | P3 |
-| Multi-sensor (disk, GPU temps) | MEDIUM | MEDIUM | P3 |
-| Historical charting (built-in) | LOW | HIGH | P3 — anti-feature |
+| SSH startup retry (60–120s) | HIGH | HIGH | P1 |
+| Clearable error state (`StartupStatus.ClearError`) | HIGH | LOW | P1 — required by startup retry |
+| Dashboard reconnect status indicator | HIGH | LOW | P1 |
+| Automatic control re-enable on reconnect | HIGH | MEDIUM | P1 |
+| Unit tests: `SshConnectionManager` retry path | HIGH | MEDIUM | P1 |
+| Unit tests: `HardwareStartupValidator` retry path | HIGH | MEDIUM | P1 |
+| `OnConnectionChanged` event on `DashboardNotificationService` | HIGH | LOW | P1 — required by indicator and re-enable |
+| Reconnect attempt counter in UI | MEDIUM | LOW | P2 |
+| bUnit: connected→disconnected→reconnected transitions | MEDIUM | LOW | P2 |
 
 **Priority key:**
-- P1: Must have for launch
+- P1: Must have for v1.1 launch
 - P2: Should have, add when possible
 - P3: Nice to have, future consideration
 
 ---
 
-## Competitor Feature Analysis
+## Implementation Context (Integration Points in the Existing Codebase)
 
-| Feature | truefan (Flask/Docker) | iDRAC / IPMI | Netdata | This Project |
-|---------|------------------------|--------------|---------|--------------|
-| Temperature display | Yes — Chart.js graphs | Yes — per-sensor readings | Yes — per-second, with history | Yes — real-time, no history |
-| Fan RPM display | Yes — live graphs | Yes | Yes | Yes — current value only |
-| Fan control (PWM) | Yes — slider + profiles | Yes — via IPMI raw commands | No (monitor only) | Yes — slider, no profiles |
-| Fan profiles | Yes — Silent/Cool/Aggressive | Configurable via BMC | N/A | No — manual only (scope decision) |
-| Color-coded thresholds | Limited | Yes — status indicators | Yes — per alert level | Yes — green/orange/red |
-| Auto-restore on exit | Not documented | BMC handles it | N/A | Yes — SIGTERM handler |
-| Minimum fan floor | Not documented | Hardware-enforced | N/A | Yes — PWM >= 30 |
-| Dark mode | Yes — persisted via localStorage | No | Yes | Yes — default dark |
-| Mobile responsive | Planned | No (desktop BMC web UI) | Yes | Yes |
-| Docker deployment | Yes | N/A | Yes | Yes |
-| Historical charts | Yes — Chart.js | Yes — via IPMI | Yes — full history | No — explicitly out of scope |
-| CSV export | Yes | Limited | Via Prometheus | No |
-| Multi-host | No | Per-BMC | Yes — centralized | No — single host only |
-| Authentication | No | Yes | Yes | No — LAN trust model |
-| Hardware path config | lm-sensors based | BMC-native | lm-sensors plugin | Yes — .env + detection utility |
+| Integration Point | Current State | What v1.1 Must Change |
+|-------------------|--------------|----------------------|
+| `SshConnectionManager.ReconnectWithBackoffAsync` | Handles mid-run disconnects; no event emitted on reconnect or disconnect | Emit an event (or call a `DashboardNotificationService` method) on both disconnect and successful reconnect |
+| `HardwareStartupValidator.StartAsync` | Calls `ConnectAsync` once; sets `StartupStatus.HasError` on failure and returns | Wrap in a retry loop; clear error state on success; respect cancellation token for graceful shutdown |
+| `StartupStatus` | One-way: `HasError` goes true, never resets | Add `ClearError()` method |
+| `DashboardNotificationService` | Single event: `OnReading`; no connection-state event | Add `OnConnectionChanged(bool isConnected)` event; `SshConnectionManager` fires it; `Index.razor` subscribes |
+| `Index.razor` `_isConnected` field | Updated from `SshManager.IsConnected` only inside `OnReadingReceived` | Subscribe to `DashboardNotificationService.OnConnectionChanged` so the UI updates even when monitoring is paused |
+| `ISshConnectionManager` interface | `IsConnected`, `ConnectAsync`, `RunCommandAsync` | May need a way to register a disconnect/reconnect callback; or route through `DashboardNotificationService` to keep the interface minimal |
+| `FakeSshClientAdapter` (test double) | Supports `SimulateError` to trigger disconnect | May need `SimulateReconnect` to trigger a reconnect path for new test scenarios |
 
 ---
 
 ## Sources
 
-- [truefan — Fan control app for TrueNAS Community Edition](https://github.com/Rocketplanner83/truefan)
-- [TrueNAS Community: Feature Request for Native Fan Control](https://forums.truenas.com/t/closed-feature-request-native-fan-control-in-truenas-scale/47130)
-- [Flashstor TrueNAS Fan Control](https://github.com/bernmc/flashstor-trueNAS-fancontrol)
-- [Dell iDRAC Fan Controller Docker](https://github.com/tigerblue77/Dell_iDRAC_fan_controller_Docker)
-- [Fan Control (Windows) — getfancontrol.com](https://getfancontrol.com/)
-- [SpeedFan — Temperature and Fan Monitoring](https://almico.com/speedfan.php)
-- [TG Pro — Temperature Monitoring and Fan Control (macOS)](https://www.tunabellysoftware.com/tgpro/)
-- [ArchWiki: Fan Speed Control](https://wiki.archlinux.org/title/Fan_speed_control)
-- [ArchWiki: lm_sensors](https://wiki.archlinux.org/title/Lm_sensors)
-- [fan2go — Dynamic Fan Speed Control Daemon](https://github.com/markusressel/fan2go)
-- [Synology DSM: Fan Speed Modes](https://kb.synology.com/en-us/DSM/tutorial/What_type_of_fan_speed_modes_are_available_on_my_Synology_NAS)
-- [QNAP TrueNAS Forum: Fan Control Discussion](https://forums.truenas.com/t/qnap-1282-fan-control/4377)
-- [Netdata Homelab Monitoring](https://www.netdata.cloud/homelab/)
-- [Glances via Netdata](https://www.netdata.cloud/tags/glances/)
-- [Homelab Dashboard Tools Overview — ItsFoss](https://itsfoss.com/homelab-dashboard/)
-- [Build a Homelab Dashboard Part 9: IPMI — Homelab Rat](https://www.homelabrat.com/ipmi-dashboard/)
-- [IPMI Fan Control — Virtual Bytes](https://www.virtualbytes.io/dell-poweredge-ipmi-fan-control/)
+- Codebase read directly: `SshConnectionManager.cs`, `HardwareStartupValidator.cs`, `DashboardNotificationService.cs`, `MonitoringService.cs`, `StartupStatus.cs`, `Index.razor`, `ISshConnectionManager.cs`, all test files under `tests/NasFanController.Tests/`
+- Microsoft Learn: [ASP.NET Core Blazor SignalR guidance](https://learn.microsoft.com/en-us/aspnet/core/blazor/fundamentals/signalr) — confirmed Blazor SignalR reconnect and SSH reconnect are orthogonal; do not conflate
+- Microsoft Learn: [Host ASP.NET Core SignalR in background services](https://learn.microsoft.com/en-us/aspnet/core/signalr/background-services) — push-from-BackgroundService-to-UI event propagation pattern
+- [bUnit documentation](https://bunit.dev/) — confirmed bUnit supports testing component state transitions on injected service events
+- [Polly retry strategy docs](https://www.pollydocs.org/strategies/retry.html) — confirmed Polly adds no value over hand-rolled backoff for raw SSH connections; HTTP/gRPC-centric
+- [Azure Architecture Center: Retry pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/retry) — confirmed exponential backoff with cap is the correct pattern; already correctly implemented in `ComputeBackoffDelays`
 
 ---
 
-*Feature research for: NAS Fan Controller Web Dashboard (QNAP TS-469L / TrueNAS SCALE / Docker)*
-*Researched: 2026-03-03*
+*Feature research for: SSH connection retry resilience and test coverage — TrueNAS Fan Controller v1.1*
+*Researched: 2026-04-12*
