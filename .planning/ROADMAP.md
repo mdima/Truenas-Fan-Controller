@@ -64,8 +64,8 @@ Plans:
   3. The dashboard transitions correctly through all states: connected -> disconnected -> reconnecting -> connected
 **Plans**: 2 plans
 Plans:
-- [ ] 07-01-PLAN.md — IsAuthFailed interface contract + reconnect CSS styles + MainLayout dot-reconnecting state
-- [ ] 07-02-PLAN.md — Index.razor reconnect banner logic + bUnit tests for all state transitions
+- [x] 07-01-PLAN.md — IsAuthFailed interface contract + reconnect CSS styles + MainLayout dot-reconnecting state
+- [x] 07-02-PLAN.md — Index.razor reconnect banner logic + bUnit tests for all state transitions
 **UI hint**: yes
 
 ### Phase 8: Test Coverage
