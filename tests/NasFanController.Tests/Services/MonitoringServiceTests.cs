@@ -260,4 +260,21 @@ public class MonitoringServiceTests
             Arg.Any<Exception?>(),
             Arg.Any<Func<object, Exception?, string>>());
     }
+
+    [Fact]
+    public async Task SampleAsync_AfterReconnect_ResumesNormally()
+    {
+        // Simulate disconnect
+        _connectionManager.IsConnected.Returns(false);
+        var sut = CreateService();
+
+        await sut.SampleAsync(CancellationToken.None);
+        Assert.Equal(0, _buffer.Count);  // skipped
+
+        // Simulate reconnect
+        _connectionManager.IsConnected.Returns(true);
+
+        await sut.SampleAsync(CancellationToken.None);
+        Assert.Equal(1, _buffer.Count);  // resumed
+    }
 }
