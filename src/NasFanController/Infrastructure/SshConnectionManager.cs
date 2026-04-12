@@ -19,6 +19,7 @@ public sealed class SshConnectionManager : ISshConnectionManager
     private ISshClientAdapter? _client;
     private readonly SemaphoreSlim _semaphore = new(1, 1);
     private volatile bool _isConnected;
+    private volatile bool _isAuthFailed;
     private int _isReconnecting = 0; // 0=idle, 1=running — Interlocked guard
 
     /// <summary>
@@ -41,6 +42,9 @@ public sealed class SshConnectionManager : ISshConnectionManager
 
     /// <inheritdoc/>
     public bool IsConnected => _isConnected;
+
+    /// <inheritdoc/>
+    public bool IsAuthFailed => _isAuthFailed;
 
     /// <summary>Retry delay between reconnect attempts. Production default: 60 seconds. Override in tests for fast iteration.</summary>
     internal TimeSpan RetryDelay { get; set; } = TimeSpan.FromSeconds(60);
@@ -125,6 +129,7 @@ public sealed class SshConnectionManager : ISshConnectionManager
                 catch (SshAuthenticationException ex)
                 {
                     _logger.LogError(ex, "SSH authentication failed — retry loop stopped (permanent error)");
+                    _isAuthFailed = true;
                     ConnectionStateChanged?.Invoke(this, false);
                     return;
                 }

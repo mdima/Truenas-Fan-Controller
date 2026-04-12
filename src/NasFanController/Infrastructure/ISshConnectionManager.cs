@@ -12,6 +12,12 @@ public interface ISshConnectionManager : IDisposable
     bool IsConnected { get; }
 
     /// <summary>
+    /// True when the most recent connection failure was an authentication error.
+    /// Set permanently when SshAuthenticationException is caught in BeginRetryLoopAsync.
+    /// </summary>
+    bool IsAuthFailed { get; }
+
+    /// <summary>
     /// Raised when connection state changes.
     /// true = connected (reconnect successful), false = disconnected or auth failure.
     /// </summary>
