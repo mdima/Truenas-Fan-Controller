@@ -437,17 +437,19 @@ public async Task SetPwmAsync_WhenSysfsThrowsInvalidOperation_Propagates()
 
 ---
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Coverage exclusion configuration**
    - What we know: coverlet supports ExcludeByFile and ExcludeByAttribute directives
    - What's unclear: The project has not previously configured coverage exclusions; TEST-08 says "near 100%" without specifying excluded files
    - Recommendation: In the plan, define "near 100%" as >95% line coverage on testable files (excluding `SysfsReader`, `Program.cs`, `Error.cshtml`). Document this definition explicitly in the plan.
+   - RESOLVED: Plan 08-02 defines "near 100%" as >85% on testable files with SysfsReader, Program.cs, Error.cshtml excluded
 
 2. **FanControlService `SetPwmAsync` line 83 coverage gap**
    - What we know: `SetPwmAsync` is at 83% — the try/catch around `ReadAsync` for current PWM logging swallows exceptions silently
    - What's unclear: Whether testing the catch-swallow branch adds meaningful value vs. just being coverage theater
    - Recommendation: Add one test: `_sysfs.ReadAsync` throws `IOException` → `SetPwmAsync` still completes (demonstrates catch swallows correctly, adds coverage)
+   - RESOLVED: Plan 08-02 Task 1 includes SetPwmAsync_WhenReadAsyncThrowsIOException_StillWritesAndReturns test
 
 ---
 
