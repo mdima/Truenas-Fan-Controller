@@ -1,379 +1,204 @@
 # Pitfalls Research
 
-**Domain:** SSH connection retry and test coverage — .NET 10 Blazor Server fan controller (v1.1 milestone)
-**Researched:** 2026-04-12
-**Confidence:** HIGH (codebase read directly; specific SSH.NET GitHub issues verified; .NET BackgroundService shutdown behavior verified via official docs and authoritative blog posts)
+**Domain:** NAS fan controller web dashboard — Linux hwmon/sysfs PWM control from Docker on TrueNAS SCALE
+**Researched:** 2026-03-03
+**Confidence:** HIGH (multiple authoritative sources, real community post-mortems, kernel documentation)
 
 ---
 
 ## Critical Pitfalls
 
-### Pitfall 1: Unguarded Concurrent Reconnect Loops
+### Pitfall 1: Hardcoded hwmon Index Numbers Break After Every Reboot
 
 **What goes wrong:**
-`ReconnectWithBackoffAsync` is triggered by the `ErrorOccurred` event via fire-and-forget (`_ = ReconnectWithBackoffAsync()`). If SSH.NET fires `ErrorOccurred` multiple times in rapid succession — which SSH.NET issue #881 confirms it can do on Linux, where keep-alive timeouts and disconnect notifications overlap — two or more reconnect loops start simultaneously. Both detect `_isConnected == false`, both call `ConnectAsync()`, and both race to set `_isConnected = true`. Whichever wins leaves a second stale reconnect loop alive that will repeatedly call `ConnectAsync()` on the already-connected client, disposing and re-creating the connection in a loop.
+Code that writes to `/sys/class/hwmon/hwmon2/pwm1` stops working after a reboot because the `hwmon2` index is no longer the fan controller chip — it may now be `hwmon0` or `hwmon4`. The kernel loads drivers in non-deterministic order, so the numbering shifts silently. The app writes to the wrong device and the user wonders why the fan speed is not changing.
 
 **Why it happens:**
-The guard condition `while (!_isConnected)` is not atomic. Between the `!_isConnected` check and the `ConnectAsync()` call, a second loop can pass the same check. `volatile bool` prevents CPU caching but does NOT prevent two threads from simultaneously reading `false` and both entering the reconnect path. The current `SshConnectionManager` has no mechanism to detect that a reconnect is already in progress.
+`/sys/class/hwmon/hwmonN/` entries are symlinks whose numbering depends on the order kernel modules are loaded at boot. There is no guarantee of ordering across boots. Developers test once, note the path, hardcode it, and ship — the path is correct on their next boot but wrong on the one after.
 
 **How to avoid:**
-Use `Interlocked.CompareExchange` on a dedicated `_isReconnecting` flag (int, not bool — `Interlocked` works on int):
+Do not hardcode the `hwmonN` index. Instead, enumerate `/sys/class/hwmon/hwmon*/name` at startup to find which hwmon entry corresponds to the target chip (e.g., chip name `it87`, `f71869a`, or `qnap-ec`). Store only the resolved `/sys/devices/platform/.../hwmon/hwmonN/pwmX` full path (obtained via `readlink -f`) as the working path. Expose this via the `HWMON_PATH` environment variable so users can override if detection fails. Re-validate on each container start.
 
-```csharp
-private int _isReconnecting; // 0 = idle, 1 = in progress
+**Warning signs:**
+- Fan speed changes succeed but actual fan RPM stays the same
+- Same code works on some reboots and fails on others
+- `ls /sys/class/hwmon/hwmon*/name` shows a different chip name at the configured index
 
-private void OnErrorOccurred(object? sender, Exception ex)
-{
-    _isConnected = false;
-    _logger.LogWarning(ex, "SSH connection error — scheduling reconnect");
-    // Only ONE reconnect loop allowed — discard if already running
-    if (Interlocked.CompareExchange(ref _isReconnecting, 1, 0) == 0)
-    {
-        _ = ReconnectWithBackoffAsync();
-    }
-}
+**Phase to address:**
+Hardware path detection utility (initial setup phase). The detection script must enumerate by name, not by index, and write the resolved absolute path to the `.env` file.
 
-private async Task ReconnectWithBackoffAsync()
-{
-    try
-    {
-        // ... existing backoff loop ...
-    }
-    finally
-    {
-        Interlocked.Exchange(ref _isReconnecting, 0);
-    }
-}
+---
+
+### Pitfall 2: pwm1_enable Does Not Exist on QNAP Embedded Controller Chips
+
+**What goes wrong:**
+Code attempts to write `1` to `pwm1_enable` to switch the fan into manual mode before writing a PWM value. On QNAP hardware using the IT8528/ITE embedded controller or the `qnap-mcu-hwmon` driver, `pwm1_enable` is an optional sysfs attribute that the driver deliberately does not create because the EC chip does not support a mode-switch — PWM is always enabled. The write fails with `No such file or directory` or `Permission denied`, and the app crashes or logs a hard error.
+
+**Why it happens:**
+The hwmon sysfs specification defines `pwmX_enable` as optional. Generic fan control documentation and many tutorials assume it exists and instruct readers to write `1` to it before writing the PWM value. Developers copy these patterns without checking whether their specific driver implements the attribute.
+
+The QNAP TS-469L uses the ITE IT8721F SuperIO chip (IT87 family). The `it87` kernel module typically does expose `pwm1_enable`. However, if the `qnap-mcu-hwmon` or `qnap-ec` driver path is used instead, `pwm1_enable` may not be present.
+
+**How to avoid:**
+Always check for the existence of `pwmX_enable` before reading or writing it. Use `os.path.exists()` (Python) before any read or write. If the attribute is absent, assume PWM is always enabled and proceed directly to writing the `pwmX` value. Log a warning that mode-switching is not available on this chip.
+
+```python
+enable_path = "/sys/class/hwmon/hwmon2/pwm1_enable"
+if os.path.exists(enable_path):
+    with open(enable_path, "w") as f:
+        f.write("1")
+else:
+    logger.warning("pwm1_enable not found — PWM always enabled on this chip")
 ```
 
 **Warning signs:**
-- Log shows "SSH reconnected successfully" appearing twice within seconds of each other
-- `IsConnected` flips true then immediately false after a reconnect entry in the log
-- `RunCommandAsync` throws `InvalidOperationException("SSH disconnected")` seconds after a successful reconnect log entry
+- `FileNotFoundError` or `PermissionError` on `pwm1_enable` at startup
+- `sensors-detect` or `sensors` output shows `pwm1` but no `pwm1_enable`
+- QNAP-EC / qnap-mcu-hwmon driver in use (check `cat /sys/class/hwmon/hwmonN/name`)
 
 **Phase to address:**
-Phase implementing SSH reconnect resilience (first SSH-related phase of v1.1).
+Backend API implementation phase. The PWM write function must include an existence check before touching `pwm1_enable`.
 
 ---
 
-### Pitfall 2: ReconnectWithBackoffAsync Blocks Application Shutdown
+### Pitfall 3: sysfs Writes Fail with Read-Only Filesystem After TrueNAS SCALE 23.10+
 
 **What goes wrong:**
-`ReconnectWithBackoffAsync` contains `await Task.Delay(delay)` with no `CancellationToken`. When the application shuts down, the host's stopping token fires, but the reconnect loop is unaware and continues sleeping. The host waits up to 30 seconds (the default `HostOptions.ShutdownTimeout`) then forcibly aborts the process. `SafetyLifecycleService.OnApplicationStopping` — which restores the fan to automatic mode — may be killed before it can write to sysfs. The fan stays in manual mode.
+Everything works fine. TrueNAS is updated to Cobia (23.10) or later (Dragonfish 24.04, Electric Eel 24.10). Suddenly every attempt to write to `/sys/class/hwmon/hwmonX/pwm1` or `pwm1_enable` produces `OSError: [Errno 30] Read-only file system`. The container is still running as privileged. Nothing else changed.
 
 **Why it happens:**
-`ReconnectWithBackoffAsync` is launched from `OnErrorOccurred` as fire-and-forget — no `CancellationToken` is passed to that call site. `Task.Delay(delay)` without a token runs for the full delay regardless of host state. A 30-second max backoff delay means shutdown can hang for the full 30 seconds if a reconnect attempt is in progress.
+TrueNAS SCALE 23.10 introduced additional kernel-level sysfs namespace isolation for containers. The privileged flag alone is insufficient in some configurations because the container's sysfs mount may be a read-only namespace projection rather than the real host sysfs.
 
 **How to avoid:**
-Store the host's stopping token at construction time (inject `IHostApplicationLifetime`) and pass it to `Task.Delay`:
+In TrueNAS SCALE Electric Eel (Docker-based apps), enable the "Host Network Namespace" option (previously labeled "Provide access to node network namespace") for the container in the TrueNAS UI. This grants access to the host's actual sysfs mount where writes are permitted. Document this as a required deployment step. Add a startup health check that writes a test value and reports clearly if sysfs access is read-only.
 
-```csharp
-// In constructor:
-_stoppingToken = lifetime.ApplicationStopping;
+**Warning signs:**
+- `OSError: [Errno 30] Read-only file system` on any sysfs write
+- `docker inspect` shows `/sys` mounted with `ro` flag inside the container
+- The app worked before a TrueNAS upgrade and broke immediately after
 
-// In ReconnectWithBackoffAsync loop:
-try
-{
-    await Task.Delay(delay, _stoppingToken);
-}
-catch (OperationCanceledException)
-{
-    _logger.LogInformation("SSH reconnect loop cancelled — host shutting down");
-    return;
-}
+**Phase to address:**
+Deployment / Docker configuration phase. The docker-compose.yml and deployment documentation must include the host network namespace requirement as an explicit checklist item.
+
+---
+
+### Pitfall 4: Fan Left in Manual Mode When Container Crashes or Is Killed with SIGKILL
+
+**What goes wrong:**
+The container sets `pwm1_enable` to `1` (manual mode) and takes control of the fan at startup. The container is then killed with `docker kill`, OOM-killed by the kernel, or crashes with an unhandled exception. The cleanup code that was supposed to write `2` back to `pwm1_enable` (restoring automatic control) never runs. The fan is now stuck in manual mode at whatever PWM value was last set — potentially dangerously low — until the next reboot or manual intervention.
+
+**Why it happens:**
+SIGKILL cannot be caught, blocked, or ignored by any process. The Python app can register a SIGTERM handler to run cleanup, but Docker always escalates to SIGKILL after its grace period (default 10 seconds). If cleanup takes longer than 10 seconds, or if the container is hard-killed, cleanup is skipped. Additionally, if the Python process is not PID 1 inside the container (e.g., it is launched via a shell script), Docker sends SIGTERM to the shell (PID 1) which does not forward it to Python, so cleanup code is never invoked even for SIGTERM.
+
+**How to avoid:**
+1. Register SIGTERM and SIGINT handlers explicitly in Python to write `2` to `pwm1_enable` before exiting.
+2. Use the exec form of `CMD`/`ENTRYPOINT` in the Dockerfile (`["python", "app.py"]`, not `python app.py`) so Python is PID 1 and receives signals directly.
+3. Alternatively, use `--init` in `docker run` or add `init: true` in docker-compose to use `tini` as PID 1, which properly forwards signals.
+4. Set `stop_grace_period` in docker-compose to allow enough time for cleanup (e.g., `stop_grace_period: 30s`).
+5. Keep cleanup code fast: just two sysfs writes. No HTTP calls, no file I/O beyond `/sys`.
+6. Accept that SIGKILL is unrecoverable; the minimum PWM floor (PWM 30) limits the damage if cleanup is skipped.
+
+```python
+import signal, sys
+
+def restore_auto_fan():
+    with open("/sys/class/hwmon/hwmon2/pwm1_enable", "w") as f:
+        f.write("2")
+
+signal.signal(signal.SIGTERM, lambda *_: (restore_auto_fan(), sys.exit(0)))
+signal.signal(signal.SIGINT,  lambda *_: (restore_auto_fan(), sys.exit(0)))
 ```
 
 **Warning signs:**
-- `docker stop` takes 5-30 seconds instead of under 1 second
-- Log shows "SSH reconnect attempt failed; retrying" entries AFTER "Application is shutting down"
-- Fan remains in manual mode after a container restart that was preceded by a reconnect event
+- `docker stop` takes the full grace period before the container exits (means SIGTERM is not being handled)
+- Container exits with code 137 (= killed by SIGKILL, cleanup was skipped)
+- After a container restart, the fan is at an unexpected speed with no automatic adjustment
 
 **Phase to address:**
-Phase implementing SSH reconnect resilience (first SSH-related phase of v1.1).
+Backend API implementation phase. Signal handling must be implemented alongside the initial PWM write functionality, not added as an afterthought.
 
 ---
 
-### Pitfall 3: HardwareStartupValidator Gives Up Permanently on SSH Failure
+### Pitfall 5: Blocking sysfs File I/O Inside an async def FastAPI Endpoint Freezes the Event Loop
 
 **What goes wrong:**
-`HardwareStartupValidator.StartAsync` calls `_ssh.ConnectAsync()` once. If SSH fails (NAS still booting, network blip, container starts before NAS is ready), it sets `_startupStatus.SetError(...)` and returns. The error is shown permanently on the dashboard. The app never retries. The only recovery is to restart the Docker container manually.
-
-This is the largest gap in the current codebase for the v1.1 goal. The most common homelab failure mode — container starts before the NAS finishes booting — permanently bricks the session until a manual restart.
+A FastAPI endpoint reads `/sys/class/hwmon/hwmonX/fan1_input` using a plain `open()` call inside an `async def` function. The sysfs read occasionally blocks for tens of milliseconds when the kernel driver is busy (e.g., I2C/SMBus bus is contended). During that block, the entire asyncio event loop is frozen — no other requests are served, no polling responses go out, the UI appears hung.
 
 **Why it happens:**
-`HardwareStartupValidator` was designed for v1.0's "validate then proceed or show error" model. Adding retry directly inside `StartAsync` is wrong: `StartAsync` must return promptly or the host delays Kestrel from starting. Blocking `StartAsync` for 2 minutes while the NAS boots would freeze the entire web server.
+`async def` endpoints in FastAPI run on the asyncio event loop. Any synchronous blocking call inside them — including plain file I/O — blocks the single event loop thread. Developers assume file reads are instant; sysfs reads from hardware chips over slow buses (I2C, LPC) are not. A normal `open()` / `read()` is a synchronous blocking call regardless of the file type.
 
 **How to avoid:**
-Separate validation from startup. Convert to a `BackgroundService` (or add a companion `BackgroundService`) whose `ExecuteAsync` runs the retry loop concurrently with the running Kestrel instance. `StartupStatus` gains a "connecting" state that the dashboard displays while retrying. `MonitoringService` checks `startupStatus.IsReady` before sampling:
+Wrap all sysfs reads and writes in `asyncio.to_thread()` (Python 3.9+) to offload them to a thread pool without blocking the event loop:
 
-```csharp
-// New: SshStartupConnector : BackgroundService
-protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-{
-    _startupStatus.SetConnecting("Waiting for SSH connection...");
-    var delay = TimeSpan.FromSeconds(2);
-    while (!stoppingToken.IsCancellationRequested)
-    {
-        try
-        {
-            await _ssh.ConnectAsync(stoppingToken);
-            await ValidatePaths(stoppingToken);
-            _startupStatus.SetReady();
-            return;
-        }
-        catch (OperationCanceledException) { return; }
-        catch (SshAuthenticationException ex)
-        {
-            _startupStatus.SetError("SSH Authentication Failed", ex.Message);
-            return; // Auth failure is not transient — don't retry
-        }
-        catch (Exception ex)
-        {
-            _startupStatus.SetRetrying(ex.Message, delay);
-            await Task.Delay(delay, stoppingToken);
-            delay = TimeSpan.FromSeconds(Math.Min(delay.TotalSeconds * 2, 60));
-        }
-    }
-}
+```python
+import asyncio
+
+async def read_pwm() -> int:
+    def _read():
+        with open("/sys/class/hwmon/hwmon2/pwm1") as f:
+            return int(f.read().strip())
+    return await asyncio.to_thread(_read)
 ```
 
-Note: authentication failures are NOT transient — do not retry them, as repeated failed auth may lock the account.
+Alternatively, define the hardware I/O functions as plain `def` (not `async def`) and let FastAPI automatically offload them to its thread pool — but this only works for endpoint handler functions, not helper calls inside an `async def`.
+
+Do not use `threading.Lock` inside async code; use `asyncio.Lock` instead to prevent concurrent writes to the same PWM path.
 
 **Warning signs:**
-- Dashboard shows "SSH Connection Failed" permanently after container starts before NAS is ready
-- No retry log entries appear after initial connection failure
-- Manual container restart is the only recovery path
+- Dashboard freezes or hangs intermittently for 200-500ms
+- All poll requests queue up and resolve simultaneously after a delay
+- Python `asyncio` debug mode logs "Executing... took 0.XXX seconds" warnings
 
 **Phase to address:**
-Phase implementing SSH startup retry (likely Phase 1 of v1.1).
+Backend API implementation phase. Architecture decision should be made upfront: either use all `def` endpoints with FastAPI's thread pool, or use `async def` + `asyncio.to_thread` consistently.
 
 ---
 
-### Pitfall 4: MonitoringService Hammers SSH During the Reconnect Window
+### Pitfall 6: Kernel Module for it87 Chip Wiped on Every TrueNAS SCALE Upgrade
 
 **What goes wrong:**
-`MonitoringService.SampleAsync` has a catch-all that logs a warning and skips the sample. During a 30-second SSH outage, this means 10 warning log entries at 3-second intervals, and 10 SSH command attempts that all throw `InvalidOperationException("SSH disconnected — command rejected.")`. The problem is worse if SSH is mid-handshake: `IsConnected` may have been set to `true` by the reconnect loop but the SSH.NET internal session is not yet ready, so `RunCommand` throws `SshConnectionException`. This can interfere with the reconnect handshake itself (SSH.NET issue #996 pattern).
+The QNAP TS-469L uses the ITE IT8721F (IT87 family) SuperIO chip. The `it87` kernel module is not built into the TrueNAS SCALE kernel by default. A user compiles and installs it manually. Fan control works. TrueNAS is updated. The update overwrites the kernel, the module is gone, and the app can no longer read or write hwmon data. This repeats on every update.
 
 **Why it happens:**
-`MonitoringService` depends on `ISysfsReader`, not `ISshConnectionManager` directly. It has no way to observe SSH connection state. The catch-all was designed for individual sysfs errors, not for extended outage periods.
+TrueNAS SCALE is a locked-down appliance OS. Since Cobia (23.10), custom kernel module compilation requires enabling developer mode (`install-dev-tools`), which iXsystems explicitly states disqualifies your system from receiving support. Kernel modules compiled against one kernel version are not compatible with a different kernel version and must be recompiled after each OS update.
+
+Additionally, the approach confirmed working on Dragonfish (24.04) does not work on Electric Eel (24.10-RC) according to community reports.
 
 **How to avoid:**
-Add connection awareness to `ISshConnectionManager` — either a `WaitForConnectionAsync` method that `SampleAsync` calls before reading, or expose a `ConnectionStateChanged` event that sets a flag `MonitoringService` can check:
-
-```csharp
-// Simple approach: check before sampling
-if (!_sshManager.IsConnected)
-{
-    _logger.LogDebug("SSH disconnected — skipping sample");
-    return; // exits SampleAsync silently, not at Warning level
-}
-```
-
-For full resilience, expose `WaitForConnectionAsync` that blocks until `IsConnected` or cancellation, using a `SemaphoreSlim` or `TaskCompletionSource` that the reconnect loop signals on success.
+1. At the outset, verify which hwmon chip is exposed on the TS-469L's running kernel without a custom module. Check `ls /sys/class/hwmon/*/name` immediately — TrueNAS SCALE may already load a compatible driver.
+2. If the `it87` module must be loaded manually, document the `modprobe it87` requirement as a host-level prerequisite (done outside Docker, in a TrueNAS init script).
+3. Consider using a TrueNAS init script to run `modprobe it87` at boot, checking current kernel compatibility after each update.
+4. Treat the kernel module as an external dependency — if it disappears after an OS update, the app should fail gracefully and report a clear error (`hwmon path not found — check that it87 module is loaded`) rather than crashing silently.
+5. Include a startup health check endpoint that reports whether all configured sysfs paths are accessible.
 
 **Warning signs:**
-- During a reconnect period, logs are flooded with "Failed to sample hardware" at Warning every 3 seconds
-- After reconnect, the first sample produces a parse error or stale delta for CPU usage
-- Reconnect takes longer than the calculated backoff delays (possible interference with SSH.NET handshake)
+- After a TrueNAS update, `/sys/class/hwmon/*/name` no longer shows `it87` or equivalent
+- The detection utility reports no usable hwmon paths
+- `modinfo it87` fails or `modprobe it87` errors
 
 **Phase to address:**
-Phase implementing reconnect-aware services (Phase 2 of v1.1, after SSH retry).
+Hardware path detection utility phase and deployment documentation phase. The detection script must test for the module's presence and fail with a human-readable message.
 
 ---
 
-### Pitfall 5: Fan Mode Restore Fails Silently When SSH is Mid-Reconnect at Shutdown
+### Pitfall 7: Fan Completely Stopped by Setting PWM 0 — Hardware Damage Risk
 
 **What goes wrong:**
-`OnApplicationStopping` writes `"2"` to `pwm1_enable` via `.GetAwaiter().GetResult()`. If SSH is mid-reconnect when shutdown begins, `SshSysfsReader.WriteAsync` → `SshConnectionManager.RunCommandAsync` throws `InvalidOperationException("SSH disconnected — command rejected.")`. The exception is caught and logged once. No retry is attempted. The fan stays in manual mode.
+A user drags the PWM slider to 0 (or an API call sends `pwm=0`) believing this means "minimum speed." On many fan controllers, PWM 0 stops the fan entirely. In a NAS enclosure with no redundant airflow, the CPU or disks may overheat within minutes. On some motherboard controllers, stopping the fan triggers a hardware-level "fan failure" alert that shuts the system down.
 
 **Why it happens:**
-The shutdown window is brief and synchronous (the `Register` callback takes `Action`, not `Func<Task>`). The current implementation makes exactly one attempt with no retry. A reconnect might complete within 500ms, but `OnApplicationStopping` has already given up.
+The mapping from PWM 0-255 to fan behavior is hardware-specific and non-linear. PWM 0 does not universally mean "minimum safe speed" — it means "no drive signal," which on most fans means the fan stops. Developers expose the full 0-255 range in the UI without a floor guard.
 
 **How to avoid:**
-Add a brief linear retry inside `OnApplicationStopping`. The retry must use `.GetAwaiter().GetResult()` (synchronous constraint of the callback) but a short `Task.Delay(400)` between attempts is acceptable:
-
-```csharp
-private void OnApplicationStopping()
-{
-    if (_hw.PwmEnablePath is null) return;
-    
-    const int maxAttempts = 3;
-    for (int i = 0; i < maxAttempts; i++)
-    {
-        try
-        {
-            _sysfs.WriteAsync(_hw.PwmEnablePath, "2").GetAwaiter().GetResult();
-            _logger.LogInformation("Fan restored to automatic mode");
-            return;
-        }
-        catch (Exception ex) when (i < maxAttempts - 1)
-        {
-            _logger.LogWarning(ex, "Fan restore attempt {N}/{Max} failed — retrying", i + 1, maxAttempts);
-            Task.Delay(400).GetAwaiter().GetResult();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "All fan restore attempts failed");
-        }
-    }
-}
-```
+Enforce a server-side minimum PWM floor (the project already specifies `PWM_FLOOR = 30`). Clamp all incoming PWM values: `pwm = max(PWM_FLOOR, min(255, requested_pwm))`. Never expose the raw 0 value in the UI — the slider minimum should be `PWM_FLOOR`. Validate on both the frontend (slider minimum) and the backend (server-side clamp). Show a warning in the UI when the slider is below PWM 40 (as already planned).
 
 **Warning signs:**
-- Log shows "Failed to restore fan to automatic mode on shutdown" during any test that involves a reconnect scenario
-- Fan noise does not change after `docker stop` (audible indicator on a physical NAS)
-- Shutdown log shows an SSH-related warning immediately before the stopping callback fires
+- API accepts `pwm=0` and writes it without clamping
+- Fan RPM drops to 0 and stays there (read from `fan1_input`)
+- System thermal events or emergency shutdown after manual fan control
 
 **Phase to address:**
-Phase implementing reconnect-aware services (Phase 2 of v1.1).
-
----
-
-### Pitfall 6: Dashboard Connection Status Lags Behind Actual SSH State
-
-**What goes wrong:**
-The dashboard reads `SshConnectionManager.IsConnected` to decide whether to show a reconnection banner. But the dashboard only updates when `DashboardNotificationService.NotifyReading` fires — which only happens when `MonitoringService` successfully publishes a sample. If `MonitoringService` pauses during a disconnect (correct behavior per Pitfall 4), the dashboard shows the last-known readings with no indication of the outage. The banner appears only after the first successful sample post-reconnect.
-
-**Why it happens:**
-Connection state changes are not propagated as explicit events. Only reading events flow through `DashboardNotificationService`. There is no "SSH state changed" notification path separate from the sample cycle.
-
-**How to avoid:**
-Add a `ConnectionStateChanged` event to `ISshConnectionManager` (or a new method on `DashboardNotificationService`) that fires immediately when `_isConnected` changes:
-
-```csharp
-// In ISshConnectionManager:
-event Action<bool>? ConnectionStateChanged;
-
-// In SshConnectionManager, when state changes:
-private void SetConnected(bool value)
-{
-    _isConnected = value;
-    ConnectionStateChanged?.Invoke(value);
-}
-```
-
-The dashboard subscribes to this event and updates the banner immediately, independent of the sample cycle.
-
-**Warning signs:**
-- Dashboard shows stale readings for 30+ seconds during a reconnect without any banner
-- Connection banner appears at the same time as a new reading (showing they are coupled)
-- UI reports "connected" for several seconds after an SSH error appears in logs
-
-**Phase to address:**
-Phase implementing dashboard reconnection status indicator (UI phase of v1.1).
-
----
-
-## Testing Anti-Patterns
-
-### Anti-Pattern 1: `await Task.Delay(50)` to Wait for Async Side Effects
-
-**What goes wrong:**
-`SshConnectionManagerTests.OnErrorOccurred_SetsIsConnectedFalse` uses `await Task.Delay(50)` to give the event handler time to process. This is timing-dependent and will flake under CI load or slow environments. As the reconnect loop becomes more complex (with the Interlocked guard and cancellation token checks), 50ms may not be enough on slow runners, or may be too long on fast ones causing the reconnect loop to have already started a reconnect attempt.
-
-**Prevention:**
-Use a `TaskCompletionSource` in `FakeSshClientAdapter` that signals when `ErrorOccurred` has been fully processed. Tests `await` the signal instead of sleeping:
-
-```csharp
-// In test:
-var errorProcessed = new TaskCompletionSource();
-adapter.OnErrorProcessed = () => errorProcessed.TrySetResult();
-
-adapter.SimulateError(new Exception("network failure"));
-await errorProcessed.Task.WaitAsync(TimeSpan.FromSeconds(1));
-
-Assert.False(manager.IsConnected);
-```
-
-**Phase to address:** Phase adding test coverage improvements.
-
----
-
-### Anti-Pattern 2: Testing Backoff Timing with Real `Task.Delay`
-
-**What goes wrong:**
-If tests for `ReconnectWithBackoffAsync` use the real `Task.Delay`, a test that covers 3 retry attempts takes 2s + 4s + 8s = 14 real seconds. A full test suite covering several retry scenarios becomes minutes-long. Developers stop running tests locally.
-
-**Prevention:**
-Inject a delay function through the testable constructor:
-
-```csharp
-internal SshConnectionManager(
-    IOptions<SshOptions> options,
-    ILogger<SshConnectionManager> logger,
-    ISshClientAdapter? adapter,
-    Func<TimeSpan, CancellationToken, Task>? delayFactory = null)
-{
-    _delay = delayFactory ?? Task.Delay;
-}
-```
-
-Tests pass `(d, ct) => Task.CompletedTask` — retry sequence tests then complete in under 100ms and can assert on the delay values that were requested.
-
-**Phase to address:** Phase adding test coverage improvements.
-
----
-
-### Anti-Pattern 3: Not Asserting Retry Count in Startup Retry Tests
-
-**What goes wrong:**
-Tests for the new startup retry behavior (Pitfall 3) only assert "eventually connects" without verifying that the correct number of retries occurred. A bug that retries 0 times (immediately gives up) or retries infinitely (infinite loop) would both pass a test that only checks the final connection state.
-
-**Prevention:**
-Use NSubstitute's call counting to assert the exact number of `ConnectAsync` calls:
-
-```csharp
-int callCount = 0;
-_ssh.ConnectAsync(Arg.Any<CancellationToken>())
-    .Returns(_ =>
-    {
-        if (++callCount < 3)
-            throw new SocketException((int)SocketError.ConnectionRefused);
-        return Task.CompletedTask;
-    });
-
-await sut.ExecuteAsync(cts.Token);
-
-await _ssh.Received(3).ConnectAsync(Arg.Any<CancellationToken>());
-Assert.True(_startupStatus.IsReady);
-```
-
-**Phase to address:** Phase adding test coverage improvements.
-
----
-
-### Anti-Pattern 4: Testing SafetyLifecycleService by Calling Callbacks Directly
-
-**What goes wrong:**
-When adding retry logic to `OnApplicationStopping`, a developer might write a new test that calls `OnApplicationStopping()` directly (bypassing the `Register` callback chain) to simplify test setup. This misses the timing constraint: the real code runs via `.GetAwaiter().GetResult()` inside a registered `Action`. Direct calls hide any blocking-behavior issues.
-
-**Prevention:**
-Always test through `TriggerApplicationStopping()` on `TestHostApplicationLifetime` — the existing helper is correct. Never add direct invocations of private/internal lifecycle callbacks in tests. This ensures the test exercises the exact call path production uses.
-
-**Phase to address:** Phase adding test coverage improvements.
-
----
-
-### Anti-Pattern 5: FakeSshClientAdapter Returns Success When Disconnected
-
-**What goes wrong:**
-The current `FakeSshClientAdapter.RunCommand` returns `(0, "", "")` when no result is configured, regardless of `_isConnected`. After `SimulateError` sets `_isConnected = false`, subsequent `RunCommand` calls still return a default success. Tests for "MonitoringService rejects reads during disconnect" silently pass with incorrect behavior because the fake does not enforce the disconnected state — the real SSH.NET client would throw `SshConnectionException`.
-
-**Prevention:**
-`FakeSshClientAdapter.RunCommand` must check `_isConnected` and throw when disconnected:
-
-```csharp
-public (int exitStatus, string result, string error) RunCommand(string command)
-{
-    if (!_isConnected)
-        throw new Renci.SshNet.Common.SshConnectionException("Client not connected");
-    if (_commandResults.TryGetValue(command, out var res))
-        return res;
-    return (0, "", "");
-}
-```
-
-**Phase to address:** Phase adding test coverage improvements.
+Backend API implementation phase (input validation and clamping) and frontend phase (slider minimum + warning display).
 
 ---
 
@@ -381,10 +206,12 @@ public (int exitStatus, string result, string error) RunCommand(string command)
 
 | Shortcut | Immediate Benefit | Long-term Cost | When Acceptable |
 |----------|-------------------|----------------|-----------------|
-| `_ = ReconnectWithBackoffAsync()` fire-and-forget | Simple, no plumbing needed | Exceptions from the reconnect loop itself are permanently swallowed; a bug that crashes the loop leaves SSH permanently disconnected with no log entry | Acceptable only if the loop body has its own top-level try-catch that logs all exceptions before re-throwing |
-| `volatile bool _isConnected` as sole connection guard | Trivial to read | Not sufficient for concurrent reconnect scenarios; two threads can simultaneously read `false` and both enter the reconnect path | Acceptable only when combined with the `Interlocked.CompareExchange` reconnect guard (Pitfall 1) |
-| `.GetAwaiter().GetResult()` in `Register` callbacks | Avoids `async void` danger | Blocks a threadpool thread during SSH I/O; can cause 30-second shutdown hang if the SSH call stalls with no timeout | Acceptable in .NET Core (no SynchronizationContext deadlock risk) only when the async operation completes quickly — add a timeout via `WaitAsync` if SSH latency is a concern |
-| Per-sample catch-all in `SampleAsync` | Prevents crashes on transient errors | Hides SSH disconnect state from the rest of the system; dashboard goes stale without explanation | Acceptable only when combined with a connection-state check before sampling (Pitfall 4) |
+| Hardcode `/sys/class/hwmon/hwmon2/pwm1` during dev | No detection logic to write | Breaks on reboot; must re-detect manually every time | Never — use env var with detection utility |
+| Skip `pwm1_enable` existence check | Simpler code | Crashes on QNAP MCU drivers that omit the attribute | Never — one `os.path.exists()` call costs nothing |
+| Use shell form `CMD python app.py` in Dockerfile | Slightly shorter Dockerfile | SIGTERM never reaches Python; fan stuck in manual mode on shutdown | Never for hardware-controlling apps |
+| Poll sysfs at 500ms interval in every tab | More "real-time" feel | Multiple open tabs hammer sensors; SMBus contention | Never — control poll rate server-side |
+| Catch all exceptions silently and return stale data | App never crashes | Errors are invisible; hardware failures go unnoticed | Never — log errors explicitly |
+| Skip graceful shutdown cleanup for MVP | Faster initial delivery | Fan stuck at last manual PWM after any container restart | Never — two sysfs writes take milliseconds |
 
 ---
 
@@ -392,12 +219,13 @@ public (int exitStatus, string result, string error) RunCommand(string command)
 
 | Integration | Common Mistake | Correct Approach |
 |-------------|----------------|------------------|
-| SSH.NET `ErrorOccurred` event | Treating one event per disconnect as guaranteed — SSH.NET fires multiple events on Linux during keep-alive timeout (issue #881) | Guard with `Interlocked.CompareExchange`; secondary: probe connectivity on a heartbeat to detect disconnects the event misses |
-| SSH.NET `IsConnected` property | Using as a "safe to send command" gate — the property reads stale socket state; `IsConnected` can be `true` while the socket is no longer writable (issue #996) | Treat as advisory only; always catch `SshConnectionException` in `RunCommandAsync` and trigger reconnect on that exception too, not only from `ErrorOccurred` |
-| SSH.NET client instance reuse | Calling `Connect()` on a disposed client after `Dispose()` — SSH.NET does not support reconnecting the same instance | Always dispose the old client and construct a new one in `ConnectAsync`; current code does this correctly with `_client?.Dispose()` before reassigning |
-| `PeriodicTimer` and SSH outage | `WaitForNextTickAsync` respects `stoppingToken` but the body does not pause on disconnect | Check `IsConnected` at the start of each tick; log skipped samples at Debug, not Warning, to avoid log spam during extended outages |
-| `DashboardNotificationService` and reconnect | Only fires when a `SystemReading` is published — no mechanism for connection state changes | Add a separate notification method for connection state so the UI updates immediately on disconnect/reconnect |
-| SSH authentication failure and retry | Retrying on auth failure (wrong password) causes account lockout on some SSH servers | Detect `SshAuthenticationException` specifically and treat it as a permanent failure; display the error and do not retry |
+| Linux sysfs hwmon | Assuming `hwmonN` index is stable | Enumerate by chip name at startup; store resolved absolute path |
+| Linux sysfs hwmon | Writing `pwm1_enable` without checking existence | `os.path.exists()` check first; log warning if absent |
+| Docker + TrueNAS SCALE 23.10+ | Assuming `privileged: true` is sufficient for sysfs writes | Also enable host network namespace in TrueNAS app settings |
+| Docker signal handling | Using shell form `CMD` / `ENTRYPOINT` | Use exec form `["python", "app.py"]` so Python is PID 1 |
+| FastAPI async endpoints | Calling `open(sysfs_path)` directly in `async def` | Wrap in `asyncio.to_thread()` or use `def` endpoint |
+| it87 kernel module | Loading module inside Docker container | Load on host via TrueNAS init script; container reads already-exposed sysfs |
+| TrueNAS SCALE OS updates | Treating kernel module as permanent | Detect module absence at startup; document re-load procedure |
 
 ---
 
@@ -405,23 +233,46 @@ public (int exitStatus, string result, string error) RunCommand(string command)
 
 | Trap | Symptoms | Prevention | When It Breaks |
 |------|----------|------------|----------------|
-| Log spam during extended SSH outage | "Failed to sample hardware" at Warning every 3 seconds = 20 Warning entries per minute during an outage | Log at Debug for repeated skipped samples; log one Warning when outage begins, one Info when it ends | Immediately on first extended outage |
-| SSH semaphore queuing during reconnect | Commands queue behind `_semaphore`, each holding a threadpool thread | Check `_isConnected` before `await _semaphore.WaitAsync` — current code does this correctly | At 3-second sample rate over a 30-second outage: 10 queued threads |
-| `Task.Run(() => _client.Connect())` without timeout | SSH.NET `Connect()` can hang indefinitely on a filtered port (issue #798) — no RST packet means no timeout | Wrap with `.WaitAsync(TimeSpan.FromSeconds(15), ct)` to bound the connect attempt | Whenever NAS port 22 is firewalled rather than refused |
-| Real `Task.Delay` in retry tests | Test suite takes minutes to run | Inject a delay factory (Anti-Pattern 2 above) | As soon as retry tests are added |
+| Each browser tab independently polls the API | SMBus/LPC bus contention; occasional read errors; higher CPU wake-up rate | Server-side push (SSE or single server-polling loop) regardless of tab count | 2+ open tabs at aggressive interval |
+| Reading all sysfs values on every API request without caching | Each `/stats` call does 3-4 file opens; latency spikes under slow bus | Cache sensor reads for 1 second; serve cache to all concurrent requests | Under any load — sysfs reads are not free |
+| Debounce on client only, not server | Rapid slider movement sends many writes if debounce is bypassed (e.g., direct API call) | Enforce rate limiting or a per-path write cooldown on the server | API used directly without UI |
+| Logging every fan speed change to stdout without rotation | Log fills container disk if container is long-running | Use Python's `logging` with `RotatingFileHandler` or keep logs minimal | Months of continuous operation |
+
+---
+
+## Security Mistakes
+
+| Mistake | Risk | Prevention |
+|---------|------|------------|
+| Running the full app as root inside the container | If the app is compromised, attacker has root on the host (privileged container = host root) | Run app as non-root user inside the container; only the sysfs-write helper needs root |
+| Exposing port 8080 on all interfaces without noting the homelab trust assumption | Dashboard reachable from any network interface the host has | Bind to `127.0.0.1` or the LAN interface only via Docker port binding; document this explicitly |
+| No input validation on the PWM endpoint | Caller sends `pwm=-1` or `pwm=999` or a non-integer | Server-side validation: reject non-integers, clamp to [PWM_FLOOR, 255] |
+| No rate limiting on the PWM write endpoint | Automated caller can write PWM thousands of times per second, stressing hardware | Apply a per-endpoint rate limit (e.g., 10 writes/sec max) |
+
+---
+
+## UX Pitfalls
+
+| Pitfall | User Impact | Better Approach |
+|---------|-------------|-----------------|
+| No feedback when PWM write fails | User moves slider, nothing happens, no indication of failure | Show error toast / status message on API error response |
+| Slider jumps back to server value on every poll cycle while user is dragging | Slider is impossible to move smoothly | Suppress poll updates to the slider while user is actively dragging; only sync on mouseup |
+| Displaying raw PWM 0-255 without any "% of max" translation | User has no intuition for what PWM 80 means | Show both raw PWM and approximate percentage; label the floor |
+| No visual distinction between "readings are stale" and "readings are live" | User sees old data and trusts it | Show last-updated timestamp; fade or flag values when poll fails |
+| Low fan speed warning appears immediately at slider minimum | Alarm fatigue — warning visible as soon as user touches the slider | Only show warning after slider is released and PWM is confirmed applied below threshold |
 
 ---
 
 ## "Looks Done But Isn't" Checklist
 
-- [ ] **SSH startup retry:** Verify the dashboard shows "Connecting..." (not "Error") while retrying, and that monitoring resumes automatically after connect — not only on manual container restart
-- [ ] **Reconnect guard:** Verify that simulating two rapid `ErrorOccurred` events produces exactly ONE reconnect loop in the logs, not two
-- [ ] **Shutdown + reconnect interaction:** Verify that triggering a disconnect then immediately stopping the host does NOT cause a 30-second shutdown delay
-- [ ] **Fan restore during reconnect window:** Verify that `OnApplicationStopping` succeeds even when SSH is mid-reconnect at shutdown time (retry logic fires)
-- [ ] **Dashboard banner timing:** Verify that the reconnection banner appears within one sample cycle (3 seconds) of SSH disconnect, NOT only after the next successful reading
-- [ ] **Backoff test speed:** Verify that all retry-sequence tests complete in under 500ms each (confirms `Task.Delay` is mocked, not real)
-- [ ] **FakeSshClientAdapter disconnected enforcement:** Verify that `RunCommand` on a disconnected fake throws `SshConnectionException`, not silently returns empty strings
-- [ ] **Auth failure no-retry:** Verify that `SshAuthenticationException` results in a permanent error state with no retry attempts (check log for absence of "retrying" entries after auth failure)
+- [ ] **PWM write endpoint:** Verify server-side clamping is applied — test with `curl -X POST /fan/pwm -d '{"pwm": 0}'` and confirm response returns `PWM_FLOOR`, not 0
+- [ ] **Shutdown cleanup:** Verify `docker stop` triggers fan restoration — check that `pwm1_enable` is `2` after container stops, fan RPM rises
+- [ ] **hwmon path stability:** Reboot the NAS and confirm the container still writes to the correct PWM path — not a stale index
+- [ ] **pwm1_enable existence:** Start the container with a driver that lacks `pwm1_enable` and confirm no crash, only a logged warning
+- [ ] **Signal handling PID 1:** Confirm Python is PID 1 inside the container (`docker exec <id> cat /proc/1/cmdline`); not a shell
+- [ ] **sysfs read-only check:** On first start, attempt a test write and report clearly if sysfs is read-only (TrueNAS namespace issue)
+- [ ] **Kernel module at startup:** If `it87` is required, verify the detection utility reports a clear error if the module is not loaded — not a silent empty path
+- [ ] **Slider vs. server sync:** Open two browser tabs, change fan speed in one, confirm the other tab updates within the poll interval without slider fighting
 
 ---
 
@@ -429,12 +280,12 @@ public (int exitStatus, string result, string error) RunCommand(string command)
 
 | Pitfall | Recovery Cost | Recovery Steps |
 |---------|---------------|----------------|
-| Concurrent reconnect loops found in production | LOW | Add `Interlocked` guard; no data loss — `_isConnected` stabilizes to `true` once both loops complete their current `ConnectAsync` calls |
-| Shutdown hangs 30 seconds (missing CancellationToken) | LOW | Pass `_stoppingToken` to `Task.Delay` in reconnect loop; restart container once to apply fix |
-| Startup validator gives up permanently | MEDIUM | Convert validation to `BackgroundService`; add "connecting" and "retrying" states to `StartupStatus`; existing test coverage of `HardwareStartupValidator` needs updating to cover retry paths |
-| `FakeSshClientAdapter` returns success when disconnected | LOW | Add `if (!_isConnected) throw` to `RunCommand`; re-run test suite to surface tests that passed incorrectly |
-| Flaky `Task.Delay(50)` timing test | LOW | Replace with `TaskCompletionSource` signaling; fix is purely in the test, no production code change |
-| Dashboard does not show disconnect banner | LOW | Add `ConnectionStateChanged` event to `ISshConnectionManager`; wire up dashboard subscription |
+| Fan stuck in manual mode after SIGKILL | LOW | `echo 2 > /sys/class/hwmon/hwmonX/pwm1_enable` on host, or reboot |
+| Wrong hwmon path after reboot | LOW | Re-run detection utility, update `.env`, restart container |
+| sysfs read-only after TrueNAS update | MEDIUM | Enable host network namespace in TrueNAS app settings; no code changes needed |
+| it87 module wiped by TrueNAS update | MEDIUM | Re-run `modprobe it87` on host (or add to init script), verify hwmon paths, restart container |
+| Broken signal handling (shell PID 1) | LOW | Fix Dockerfile `CMD` to exec form; rebuild image |
+| PWM 0 sent to hardware, fan stopped | LOW | Write a safe PWM value manually (`echo 128 > /sys/class/hwmon/hwmonX/pwm1`) from host shell |
 
 ---
 
@@ -442,33 +293,36 @@ public (int exitStatus, string result, string error) RunCommand(string command)
 
 | Pitfall | Prevention Phase | Verification |
 |---------|------------------|--------------|
-| Concurrent reconnect loops (Pitfall 1) | Phase: SSH reconnect resilience | Test: simulate two rapid `ErrorOccurred` events, assert `ConnectAsync` called exactly once per reconnect cycle |
-| Reconnect loop blocks shutdown (Pitfall 2) | Phase: SSH reconnect resilience | Test: trigger reconnect, cancel host CancellationToken, assert loop exits within 200ms |
-| Startup validator no retry (Pitfall 3) | Phase: SSH startup retry | Test: fail SSH 3 times then succeed, assert `_startupStatus.IsReady == true` and monitoring resumes |
-| MonitoringService hammers during reconnect (Pitfall 4) | Phase: Reconnect-aware services | Test: trigger disconnect, assert SampleAsync logs at Debug (not Warning) for skipped samples; assert no `RunCommand` calls during disconnect |
-| Fan restore fails mid-reconnect shutdown (Pitfall 5) | Phase: Reconnect-aware services | Test: simulate SSH disconnected during `OnApplicationStopping`, assert retry succeeds on second attempt |
-| Dashboard status lags behind SSH state (Pitfall 6) | Phase: Dashboard reconnection indicator | Test: trigger disconnect event, assert `ConnectionStateChanged` fires before next sample cycle completes |
-| Anti-Pattern: `Task.Delay(50)` timing test | Phase: Test coverage improvements | Verification: test suite total runtime under 5 seconds; no `Task.Delay` in test assertions |
-| Anti-Pattern: real `Task.Delay` in backoff tests | Phase: Test coverage improvements | Verification: all retry-sequence tests complete under 500ms each |
-| Anti-Pattern: FakeSshClientAdapter silent success when disconnected | Phase: Test coverage improvements | Verification: "reject command when disconnected" tests pass; remove any test that mocked `IsConnected` as workaround |
-| Anti-Pattern: auth failure should not retry | Phase: SSH startup retry | Verification: test with `SshAuthenticationException` confirms `ConnectAsync` called exactly once and status is permanent error |
+| Hardcoded hwmon index | Phase: Hardware detection utility | Reboot, confirm container still works without `.env` changes |
+| Missing `pwm1_enable` | Phase: Backend API — PWM write function | Test with `pwm1_enable` file removed; no crash, only warning log |
+| sysfs read-only (TrueNAS 23.10+) | Phase: Docker / deployment config | Write test at startup; deployment doc includes namespace checkbox |
+| Fan stuck in manual mode on SIGKILL | Phase: Backend API — signal handling | `docker stop` then check `pwm1_enable` value on host |
+| Blocking sysfs I/O in async endpoint | Phase: Backend API — async architecture decision | Load test with concurrent requests; measure event loop block time |
+| Kernel module wiped by OS update | Phase: Hardware detection utility + deployment docs | Simulate by unloading module; confirm startup error is human-readable |
+| Fan stopped at PWM 0 | Phase: Backend API (input validation) + Frontend (slider min) | Send `pwm=0` via API; confirm floor is enforced |
+| Slider fight with poll cycle | Phase: Frontend — UX implementation | Drag slider while actively polling; confirm no jump-back |
 
 ---
 
 ## Sources
 
-- SSH.NET GitHub issue #996: IsConnected returns true but RunCommand throws — [https://github.com/sshnet/SSH.NET/issues/996](https://github.com/sshnet/SSH.NET/issues/996)
-- SSH.NET GitHub issue #881: ErrorOccurred different behaviour on Windows vs Linux — [https://github.com/sshnet/SSH.NET/issues/881](https://github.com/sshnet/SSH.NET/issues/881)
-- SSH.NET GitHub issue #798: Connect hangs forever — [https://github.com/sshnet/SSH.NET/issues/798](https://github.com/sshnet/SSH.NET/issues/798)
-- SSH.NET GitHub issue #355: SshClient deadlock/freeze on disconnect — [https://github.com/sshnet/SSH.NET/issues/355](https://github.com/sshnet/SSH.NET/issues/355)
-- SSH.NET GitHub issue #843: How to reliably detect if SftpClient is still connected — [https://github.com/sshnet/SSH.NET/discussions/843](https://github.com/sshnet/SSH.NET/discussions/843)
-- Andrew Lock: Extending the shutdown timeout — [https://andrewlock.net/extending-the-shutdown-timeout-setting-to-ensure-graceful-ihostedservice-shutdown/](https://andrewlock.net/extending-the-shutdown-timeout-setting-to-ensure-graceful-ihostedservice-shutdown/)
-- Andrew Lock: Just because you stopped waiting doesn't mean the Task stopped running — [https://andrewlock.net/just-because-you-stopped-waiting-for-it-doesnt-mean-the-task-stopped-running/](https://andrewlock.net/just-because-you-stopped-waiting-for-it-doesnt-mean-the-task-stopped-running/)
-- Stephen Cleary: BackgroundService Gotcha Silent Failures — [https://blog.stephencleary.com/2020/05/backgroundservice-gotcha-silent-failure.html](https://blog.stephencleary.com/2020/05/backgroundservice-gotcha-silent-failure.html)
-- dotnet/extensions issue #1245: Confusing Cancellation in BackgroundService — [https://github.com/dotnet/extensions/issues/1245](https://github.com/dotnet/extensions/issues/1245)
-- Code Maze: Volatile vs Interlocked vs lock in C# — [https://code-maze.com/csharp-volatile-interlocked-lock/](https://code-maze.com/csharp-volatile-interlocked-lock/)
-- Direct codebase analysis: `SshConnectionManager.cs`, `SafetyLifecycleService.cs`, `MonitoringService.cs`, `HardwareStartupValidator.cs`, `ISshConnectionManager.cs`, `ISshClientAdapter.cs`, `SshConnectionManagerTests.cs`, `SafetyLifecycleServiceTests.cs`, `MonitoringServiceTests.cs`
+- [Linux kernel hwmon/sysfs-interface documentation](https://docs.kernel.org/hwmon/sysfs-interface.html)
+- [Linux sysfs rules — Rules on how to access information in sysfs](https://docs.kernel.org/admin-guide/sysfs-rules.html)
+- [QNAP MCU hwmon kernel driver documentation](https://www.kernel.org/doc/html/latest/hwmon/qnap-mcu-hwmon.html)
+- [Arch Linux Wiki — Fan speed control](https://wiki.archlinux.org/title/Fan_speed_control)
+- [Stable device path for Linux hwmon interfaces — joonas.fi (2021)](https://joonas.fi/2021/07/stable-device-path-for-linux-hwmon-interfaces/)
+- [TrueNAS Community — Docker container fan control from HDD temp](https://forums.truenas.com/t/how-i-used-a-docker-container-to-adjust-the-fans-from-the-hdd-temp/11146)
+- [TrueNAS Community — Adventures in TrueNAS SCALE on QNAP hardware](https://www.truenas.com/community/threads/adventures-in-truenas-scale-on-qnap-hardware.95372/page-2)
+- [Unraid bug report — Auto Fan Control assumes pwmX_enable exists](https://forums.unraid.net/bug-reports/stable-releases/692-auto-fan-control-assumes-pwm-enable-sysfs-attribute-exists-r1617/)
+- [GitHub — asustor-trueNAS-fancontrol (it87 kmod persistence pattern)](https://github.com/truehaley/asustor-trueNAS-fancontrol)
+- [GitHub — QNAP-EC kernel module](https://github.com/Stonyx/QNAP-EC)
+- [GitHub — guedou/TS-453Be fan control documentation](https://github.com/guedou/TS-453Be/blob/master/doc/fan_control.md)
+- [Docker signal handling — PID 1 problem](https://petermalmgren.com/signal-handling-docker/)
+- [Why your Dockerized application isn't receiving signals — Hynek Schlawack](https://hynek.me/articles/docker-signals/)
+- [FastAPI race conditions and global variables — DataSci Ocean](https://datasciocean.com/en/other/fastapi-race-condition/)
+- [Arch Linux Forums — pwmconfig pwm1_enable stuck to 2](https://bbs.archlinux.org/viewtopic.php?id=122412)
+- [Raspberry Pi Forums — Kernel 6.5.5 PWM fan control via hwmon no longer working](https://forums.raspberrypi.com/viewtopic.php?t=356881)
 
 ---
-*Pitfalls research for: SSH connection retry + test coverage, .NET 10 Blazor Server NAS fan controller (v1.1 milestone)*
-*Researched: 2026-04-12*
+*Pitfalls research for: NAS fan controller web dashboard (QNAP TS-469L / TrueNAS SCALE / Docker / hwmon sysfs)*
+*Researched: 2026-03-03*

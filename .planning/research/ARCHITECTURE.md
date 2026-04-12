@@ -1,571 +1,354 @@
 # Architecture Research
 
-**Domain:** .NET 10 Blazor Server fan controller — SSH resilience and test coverage (v1.1)
-**Researched:** 2026-04-12
-**Confidence:** HIGH (all analysis is from direct code inspection of the existing codebase)
-
----
+**Domain:** Hardware monitoring and fan control web dashboard (NAS / embedded Linux)
+**Researched:** 2026-03-03
+**Confidence:** HIGH
 
 ## Standard Architecture
 
-### System Overview (Current — v1.0 Shipped)
+### System Overview
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                    Blazor Server (Kestrel :8080)            │
-│                                                             │
-│  ┌──────────────┐   ┌─────────────────────────────────┐    │
-│  │ Index.razor  │   │     IHostedServices              │    │
-│  │              │   │  ┌────────────────────────────┐  │    │
-│  │ subscribes   │   │  │ HardwareStartupValidator   │  │    │
-│  │ OnReading    │   │  │  (StartAsync once — fails  │  │    │
-│  │ reads        │   │  │   permanently on SSH error)│  │    │
-│  │ ISshConnection│   │  └────────────────────────────┘  │    │
-│  │ Manager      │   │  ┌────────────────────────────┐  │    │
-│  │ .IsConnected │   │  │ SafetyLifecycleService     │  │    │
-│  └──────┬───────┘   │  │  (fan mode on start/stop)  │  │    │
-│         │           │  └────────────────────────────┘  │    │
-│         │           │  ┌────────────────────────────┐  │    │
-│  ┌──────▼───────┐   │  │ MonitoringService          │  │    │
-│  │DashboardNoti-│◄──│──│  (3s PeriodicTimer loop)   │  │    │
-│  │ficationService│  │  └────────────────────────────┘  │    │
-│  │ (Action event)│  └─────────────────────────────────┘    │
-│  └──────────────┘                                           │
-│                                                             │
-│  ┌──────────────────────────────────────────────────────┐  │
-│  │ Singletons                                           │  │
-│  │  SshConnectionManager  (ISshConnectionManager)       │  │
-│  │  SshSysfsReader        (ISysfsReader)                │  │
-│  │  FanControlService     (IFanControlService)          │  │
-│  │  CircularBuffer<SystemReading>                       │  │
-│  │  StartupStatus                                       │  │
-│  └──────────────────────┬───────────────────────────────┘  │
-└─────────────────────────│───────────────────────────────────┘
-                          │  SSH (SSH.NET, persistent)
-┌─────────────────────────▼───────────────────────────────────┐
-│               TrueNAS SCALE (remote host)                   │
-│  /sys/class/hwmon/hwmonX/temp1_input                        │
-│  /sys/class/hwmon/hwmonX/fan1_input                         │
-│  /sys/class/hwmon/hwmonX/pwm1  (+pwm1_enable optional)      │
-│  /proc/stat                                                  │
-└─────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────┐
+│                         Browser (Client)                            │
+│  ┌──────────────────────────────────────────────────────────────┐   │
+│  │  index.html — polling loop (setInterval 2-3s)                │   │
+│  │  GET /api/stats  ←→  POST /api/fan/speed                     │   │
+│  │  PWM slider (debounced 500ms)  ·  color-coded temp display   │   │
+│  └──────────────────────────────┬───────────────────────────────┘   │
+└─────────────────────────────────│───────────────────────────────────┘
+                                  │  HTTP/JSON  (port 8080)
+┌─────────────────────────────────▼───────────────────────────────────┐
+│                       Docker Container (privileged)                  │
+│                                                                      │
+│  ┌────────────────────────────────────────────────────────────────┐  │
+│  │                    FastAPI Application                          │  │
+│  │                                                                 │  │
+│  │  ┌──────────────┐  ┌──────────────┐  ┌──────────────────────┐  │  │
+│  │  │  API Layer   │  │  Fan Service │  │  Hardware Reader     │  │  │
+│  │  │              │  │              │  │                      │  │  │
+│  │  │  GET /stats  │  │  set_pwm()   │  │  read_temp()         │  │  │
+│  │  │  POST /fan/  │  │  restore()   │  │  read_rpm()          │  │  │
+│  │  │  POST /fan/  │  │  clamp()     │  │  read_cpu_usage()    │  │  │
+│  │  │    restore   │  │  floor check │  │                      │  │  │
+│  │  └──────┬───────┘  └──────┬───────┘  └──────────┬───────────┘  │  │
+│  │         │                  │                      │              │  │
+│  │         └──────────────────┴──────────────────────┘              │  │
+│  │                            │                                     │  │
+│  │  ┌─────────────────────────▼──────────────────────────────────┐  │  │
+│  │  │              Config / Path Registry                         │  │  │
+│  │  │  (reads .env — hwmon paths, PWM floor, polling interval)   │  │  │
+│  │  └────────────────────────────────────────────────────────────┘  │  │
+│  │                                                                   │  │
+│  │  ┌────────────────────────────────────────────────────────────┐  │  │
+│  │  │              Lifespan Manager (startup / shutdown)          │  │  │
+│  │  │  startup: set pwm1_enable=1 (manual mode)                  │  │  │
+│  │  │  shutdown: set pwm1_enable=2 (auto mode) — SIGTERM hook    │  │  │
+│  │  └────────────────────────────────────────────────────────────┘  │  │
+│  └────────────────────────────────────────────────────────────────┘  │
+│                                                                      │
+│  ┌─────────────────────────────────────────────────────────────────┐ │
+│  │                 StaticFiles mount (/static or /)                 │ │
+│  │         serves index.html, app.js, styles.css                   │ │
+│  └─────────────────────────────────────────────────────────────────┘ │
+└──────────────────────────────────────────────┬──────────────────────┘
+                                               │  sysfs (bind-mounted or
+                                               │  privileged container)
+┌──────────────────────────────────────────────▼──────────────────────┐
+│                   Host Kernel — hwmon subsystem                      │
+│                                                                      │
+│  /sys/class/hwmon/hwmonX/                                            │
+│      name          (driver name, e.g. "it8718")                      │
+│      pwm1          (write: 0-255 duty cycle)                         │
+│      pwm1_enable   (write: 1=manual, 2=auto)                         │
+│      fan1_input    (read: RPM)                                        │
+│                                                                      │
+│  /sys/class/thermal/thermal_zoneX/temp  (temp in millidegrees C)     │
+│  psutil.sensors_temperatures()          (higher-level wrapper)       │
+│  psutil.sensors_fans()                  (higher-level wrapper)       │
+└─────────────────────────────────────────────────────────────────────┘
 ```
 
-### Component Responsibilities (Current)
+### Component Responsibilities
 
-| Component | Responsibility | Singleton? |
-|-----------|----------------|------------|
-| `SshConnectionManager` | Persistent SSH connection, SemaphoreSlim command serialization, exponential backoff on `ErrorOccurred` mid-run | Yes |
-| `HardwareStartupValidator` | One-shot startup check: SSH connect → sysfs probe. Sets `StartupStatus` on failure, returns permanently | IHostedService |
-| `MonitoringService` | 3s PeriodicTimer poll, writes `SystemReading` to `CircularBuffer`, fires `DashboardNotificationService` | BackgroundService |
-| `SafetyLifecycleService` | Hooks `ApplicationStarted`/`Stopping` to write manual/auto mode to pwm1_enable | IHostedService |
-| `FanControlService` | PWM clamping [30,255], get/set PWM and enable via `ISysfsReader` | Yes |
-| `DashboardNotificationService` | `Action<SystemReading>` event bridge from `MonitoringService` to Blazor | Yes |
-| `StartupStatus` | Permanent error record set by `HardwareStartupValidator`, read by `Index.razor` | Yes |
-| `Index.razor` | Subscribes `OnReading`, manages slider + debounce, reads `SshManager.IsConnected` on each reading | Scoped (per-circuit) |
+| Component | Responsibility | Typical Implementation |
+|-----------|----------------|------------------------|
+| Browser Dashboard | Poll API, render stats, send PWM commands via debounced slider | Plain HTML/CSS/JS, `setInterval`, `fetch` |
+| FastAPI API Layer | Expose REST endpoints, validate input, coordinate services | FastAPI route handlers, Pydantic models for validation |
+| Fan Service | Apply PWM writes, enforce floor/ceiling, log changes, restore auto mode | Python class with direct sysfs file writes |
+| Hardware Reader | Read temperatures, fan RPM, CPU usage | `psutil` for temps/RPM/CPU; fallback to direct sysfs reads |
+| Config / Path Registry | Hold hwmon paths loaded from env at startup | `pydantic-settings` or `os.environ` with validated defaults |
+| Lifespan Manager | Set manual mode on startup, restore auto mode on shutdown | FastAPI `lifespan` context manager + `asyncio` signal handling |
+| StaticFiles Mount | Serve the frontend files without a separate web server | `fastapi.staticfiles.StaticFiles` via Starlette |
 
----
-
-## v1.1 Architecture Changes: SSH Retry Integration
-
-### The Core Problem
-
-`HardwareStartupValidator.StartAsync` calls `ConnectAsync` once. If SSH fails at startup it sets `StartupStatus` and returns — permanently. `SshConnectionManager.ReconnectWithBackoffAsync` handles mid-run disconnects (via `ErrorOccurred` event) but this path is not reachable during startup because the connection never succeeded. The validator gives up, `MonitoringService` keeps running but all reads throw `InvalidOperationException("SSH disconnected")` — silently swallowed per-sample. The dashboard shows stale data with no clear status.
-
-**v1.1 goal:** retry startup SSH failures on a 60-120s cycle until connected, then resume monitoring and fan control automatically.
-
----
-
-### Where Retry State Lives
-
-**Verdict: retry state belongs in `SshConnectionManager`, exposed via `ISshConnectionManager`.**
-
-Rationale:
-- `SshConnectionManager` already owns `_isConnected` (volatile bool), `ReconnectWithBackoffAsync`, and the `ErrorOccurred` handler. All retry logic is already in one place.
-- The retry cycle for startup failure is structurally identical to mid-run reconnect — same backoff, same outcome (transition `IsConnected` to true). Unifying avoids two divergent reconnect paths.
-- `HardwareStartupValidator` should not own a retry loop — it is an `IHostedService` with `StartAsync`/`StopAsync`. A long-running retry loop in `StartAsync` would block host startup sequencing or require fire-and-forget task management inside a hosted service, which is fragile.
-
-**What changes in `ISshConnectionManager`:**
-
-Add one event to the interface:
-
-```csharp
-/// <summary>
-/// Raised when the connection state changes (connected → disconnected or vice versa).
-/// Allows consumers (dashboard, monitoring gating) to react without polling.
-/// </summary>
-event EventHandler<bool>? ConnectionStateChanged;
-```
-
-`SshConnectionManager` fires this in two places: when `ConnectAsync` completes and sets `_isConnected = true`, and when `OnErrorOccurred` sets `_isConnected = false`. This keeps state ownership inside `SshConnectionManager` and lets `Index.razor` and `MonitoringService` subscribe rather than poll.
-
-**`StartupStatus` remains the startup error display mechanism.** It does not need to become a live connection tracker. Its job is one-shot: "startup validation failed with this message." Once `SshConnectionManager` reconnects, the monitoring resumes without needing to clear `StartupStatus` — the dashboard can suppress the error banner based on `IsConnected` instead.
-
----
-
-### Modified Components
-
-#### `SshConnectionManager` — add `ConnectionStateChanged` event and unify retry
-
-The current `ReconnectWithBackoffAsync` is already correct for mid-run reconnects. Extend it to cover startup failure:
-
-- `HardwareStartupValidator.StartAsync` catches SSH exceptions, sets `StartupStatus`, then calls a new method on the connection manager: `ScheduleRetryAsync()` (or simply lets the validator return and the manager fire a retry loop on its own).
-- The cleanest approach: if `ConnectAsync` throws, `SshConnectionManager` does NOT auto-retry (that is the validator's job at startup). The validator catches, sets status, then calls `_ssh.BeginRetryLoopAsync(ct)` — a new method that runs the same backoff loop, fires `ConnectionStateChanged` on success, and is cancellable when the host shuts down.
-
-This gives `HardwareStartupValidator` control over when retry begins (after it has set the error state for the user) while keeping the loop implementation inside `SshConnectionManager`.
-
-**Interface additions (minimal):**
-
-```csharp
-public interface ISshConnectionManager : IDisposable
-{
-    bool IsConnected { get; }
-    event EventHandler<bool>? ConnectionStateChanged;   // NEW
-    Task ConnectAsync(CancellationToken ct = default);
-    Task BeginRetryLoopAsync(CancellationToken ct = default);  // NEW — starts background retry
-    Task<string> RunCommandAsync(string command, CancellationToken ct = default);
-}
-```
-
-`BeginRetryLoopAsync` returns immediately (fires `_ = ReconnectWithBackoffAsync(ct)` internally) and is idempotent (no-op if already connected or already retrying). It accepts the host `CancellationToken` so the loop stops cleanly on shutdown.
-
-#### `HardwareStartupValidator` — delegate retry, don't own loop
-
-Current behavior: catch SSH exception → `SetError` → `return`.
-New behavior: catch SSH exception → `SetError` → `await _ssh.BeginRetryLoopAsync(cancellationToken)` → `return`.
-
-No structural change to the class. One line added per catch block.
-
-#### `MonitoringService` — add SSH-aware pause guard
-
-Currently `SampleAsync` catches all exceptions and logs a warning. With retry in place, it should pause cleanly during disconnection rather than flooding logs. Two approaches:
-
-**Approach A (preferred):** Check `_ssh.IsConnected` at the top of `SampleAsync`. If false, skip sample silently or log at Debug. This requires injecting `ISshConnectionManager` into `MonitoringService` — currently it only depends on `ISysfsReader`.
-
-**Approach B:** Subscribe `MonitoringService` to `ConnectionStateChanged` and set a `_paused` flag. Resume happens automatically on reconnect event.
-
-Approach A is simpler: one bool check per 3s tick. Approach B is more responsive but adds event subscription management to a BackgroundService.
-
-Recommendation: **Approach A** for v1.1. If monitoring needs to actively restart on reconnect (e.g., reset CPU delta state), add event subscription later.
-
-**Constructor change:**
-
-```csharp
-public MonitoringService(
-    ISysfsReader sysfs,
-    ISshConnectionManager ssh,       // NEW
-    IOptions<HardwareOptions> options,
-    CircularBuffer<SystemReading> buffer,
-    DashboardNotificationService notification,
-    ILogger<MonitoringService> logger)
-```
-
-`ISshConnectionManager` is already a singleton — no registration change needed in `Program.cs`.
-
-#### `SafetyLifecycleService` — no change needed
-
-The fan mode writes go through `ISysfsReader` which routes through `SshSysfsReader` which calls `_ssh.RunCommandAsync`. If SSH is disconnected, the write throws and `SafetyLifecycleService` logs the error. This is already the correct behavior. On reconnect, `SafetyLifecycleService` does not re-run (it only hooks `ApplicationStarted`). Fan mode restoration on reconnect is a separate feature decision — not in v1.1 scope.
-
----
-
-### Dashboard Connection Status — How UI Reflects State
-
-#### Current mechanism
-
-`Index.razor` sets `_isConnected = SshManager.IsConnected` inside `OnReadingReceived` (called every 3s). The `DimClass` CSS class dims the stats grid when disconnected. Buttons are disabled via `disabled="@(!_isConnected)"`.
-
-This works but has a lag: the UI only updates when a new reading arrives. During SSH outage, `MonitoringService` pauses (with the Approach A guard), so no new readings arrive, so `OnReadingReceived` is never called, so `_isConnected` never updates.
-
-#### v1.1 change: subscribe `Index.razor` to `ConnectionStateChanged`
-
-```csharp
-protected override async Task OnInitializedAsync()
-{
-    // existing subscriptions...
-    SshManager.ConnectionStateChanged += OnConnectionStateChanged;
-}
-
-private async void OnConnectionStateChanged(object? sender, bool isConnected)
-{
-    _isConnected = isConnected;
-    await InvokeAsync(StateHasChanged);
-}
-
-public void Dispose()
-{
-    Notifications.OnReading -= OnReadingReceived;
-    SshManager.ConnectionStateChanged -= OnConnectionStateChanged;  // NEW
-    // existing dispose...
-}
-```
-
-This makes the UI react immediately when the connection drops or recovers, independent of the monitoring cycle.
-
-#### New UI element: reconnection status indicator
-
-Add a visible banner distinct from the `StartupStatus` error banner. The connection status indicator shows during runtime disconnects:
+## Recommended Project Structure
 
 ```
-┌─────────────────────────────────────────────────┐
-│  SSH reconnecting… (attempt 3, next in 16s)     │
-└─────────────────────────────────────────────────┘
+/app/                         # Container working directory
+├── main.py                   # FastAPI app instance, lifespan, route registration
+├── config.py                 # Settings loaded from env vars (paths, floor, interval)
+├── hardware/
+│   ├── __init__.py
+│   ├── reader.py             # read_temp(), read_fan_rpm(), read_cpu_usage()
+│   └── fan_control.py        # set_pwm(), restore_auto(), enable_manual()
+├── api/
+│   ├── __init__.py
+│   └── routes.py             # GET /api/stats, POST /api/fan/speed, POST /api/fan/restore
+├── static/
+│   ├── index.html            # Single-page dashboard
+│   ├── app.js                # Polling loop, slider logic, DOM updates
+│   └── styles.css            # Dark theme, responsive layout
+├── scripts/
+│   └── detect_hwmon.py       # One-time utility: scan /sys/class/hwmon/*/name and print paths
+├── requirements.txt
+└── Dockerfile
 ```
 
-This requires `SshConnectionManager` to expose retry state for display. Options:
+### Structure Rationale
 
-- **Option A:** Expose `RetryAttempt` (int) and `NextRetryIn` (TimeSpan) properties on `ISshConnectionManager`. Fire `ConnectionStateChanged` with extra context. Simple but couples display concerns to the manager.
-- **Option B:** Add a new `ConnectionStatus` singleton (like `StartupStatus`) that `SshConnectionManager` writes to during retry. `Index.razor` reads it.
-- **Option C (recommended):** Fire `ConnectionStateChanged` only with the bool `isConnected` value. For the "reconnecting" banner, `Index.razor` checks `!_isConnected && !Startup.HasError` to show a generic "Reconnecting…" message. No attempt count needed for homelab UX.
-
-Option C keeps the interface minimal and avoids threading complexity around retry counters. The reconnecting banner is a simple: `@if (!_isConnected && !Startup.HasError) { <div class="reconnecting-banner">SSH reconnecting…</div> }`. The startup error banner (`Startup.HasError`) takes precedence and shows the detailed error message.
-
----
-
-## Recommended Project Structure (No Change to Folders)
-
-The existing structure handles v1.1 without new folders. All changes are within existing files or add new test files to existing test folders.
-
-```
-src/NasFanController/
-├── Infrastructure/
-│   ├── ISshConnectionManager.cs      MODIFIED — add ConnectionStateChanged, BeginRetryLoopAsync
-│   ├── ISshClientAdapter.cs          unchanged
-│   ├── SshConnectionManager.cs       MODIFIED — fire ConnectionStateChanged, add BeginRetryLoopAsync
-│   └── RenciSshClientAdapter.cs      unchanged
-├── Hardware/
-│   └── HardwareStartupValidator.cs   MODIFIED — call BeginRetryLoopAsync on SSH failure
-├── Services/
-│   └── MonitoringService.cs          MODIFIED — inject ISshConnectionManager, add pause guard
-│       (constructor adds ISshConnectionManager parameter)
-├── Pages/
-│   └── Index.razor                   MODIFIED — subscribe ConnectionStateChanged, add reconnecting banner
-└── (all other files)                 unchanged
-
-tests/NasFanController.Tests/
-├── Infrastructure/
-│   └── SshConnectionManagerTests.cs  MODIFIED — add ConnectionStateChanged and BeginRetryLoopAsync tests
-├── Hardware/
-│   └── HardwareStartupValidatorSshTests.cs  MODIFIED — add retry delegation tests
-├── Services/
-│   └── MonitoringServiceTests.cs     MODIFIED — add SSH-paused tests
-├── Components/
-│   └── ConnectionStatusTests.cs      NEW — reconnecting banner rendering tests
-└── (existing test files)             unchanged
-```
-
----
+- **hardware/:** Isolates all sysfs/psutil I/O behind a clean Python interface. API routes never touch file paths directly, making the hardware layer independently testable and swappable.
+- **api/:** Keeps HTTP concerns separate from hardware logic. Routes validate, delegate to `hardware/`, and return JSON — nothing more.
+- **config.py:** Single source of truth for all env-configurable values. Every other module imports from here, preventing scattered `os.getenv()` calls.
+- **static/:** Co-located with the backend in one container. FastAPI's `StaticFiles` mount serves these without Nginx or a separate process.
+- **scripts/detect_hwmon.py:** Intentionally separate from the running app — it is a one-time setup tool run manually to discover paths, then its output feeds the `.env` file.
 
 ## Architectural Patterns
 
-### Pattern 1: Event-Driven Connection State (do not poll)
+### Pattern 1: Lifespan-Managed Hardware State
 
-**What:** `SshConnectionManager` fires `ConnectionStateChanged` on every transition. Consumers (`Index.razor`, `MonitoringService`) subscribe and react. No component polls `IsConnected` on a timer.
+**What:** Use FastAPI's `lifespan` async context manager to own the hardware mode transition. On startup, write `pwm1_enable=1` (manual mode). On shutdown (SIGTERM or normal stop), write `pwm1_enable=2` (auto mode) before the process exits.
 
-**When to use:** Any time multiple consumers need to react to a shared state change. Polling creates lag and coupling to the polling interval.
+**When to use:** Any time a resource must be left in a safe state on process exit. This is the modern replacement for `@app.on_event("startup")` / `@app.on_event("shutdown")` (deprecated as of FastAPI 0.95+).
 
-**Trade-offs:** Events across thread boundaries require `InvokeAsync(StateHasChanged)` in Blazor components — already the established pattern in this codebase (see `OnReadingReceived`). The event must be unsubscribed in `Dispose` to avoid memory leaks.
+**Trade-offs:** Clean and reliable when the process receives SIGTERM. Does not cover SIGKILL. Use `CMD ["uvicorn", ...]` exec form in Dockerfile (not shell form) so Python is PID 1 and receives SIGTERM directly.
 
-**Pattern already established:** `DashboardNotificationService.OnReading` demonstrates exactly this pattern. `ConnectionStateChanged` follows the same structure.
+**Example:**
+```python
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from hardware.fan_control import enable_manual, restore_auto
 
-### Pattern 2: Retry Loop Owned by Infrastructure Layer
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    enable_manual()       # startup: take control of fan
+    try:
+        yield
+    finally:
+        restore_auto()    # shutdown: always runs, even on exception
 
-**What:** The retry loop lives in `SshConnectionManager`, not in callers. `HardwareStartupValidator` delegates retry with one call (`BeginRetryLoopAsync`) and returns. The manager owns the loop, the state, and the fire-and-forget task.
+app = FastAPI(lifespan=lifespan)
+```
 
-**When to use:** When the retry behavior is identical regardless of why the disconnect happened (startup failure vs. mid-run error). Unifying avoids two divergent code paths that can drift.
+### Pattern 2: Thin API Layer over Hardware Abstractions
 
-**Trade-offs:** `BeginRetryLoopAsync` must be idempotent — calling it twice must not start two competing loops. Use a `_isRetrying` volatile bool guard inside `SshConnectionManager`.
+**What:** Route handlers contain no hardware knowledge — they call `hardware/` functions and return Pydantic-validated responses. All validation (PWM clamping, floor enforcement) lives in `fan_control.py`, not in routes.
 
-**Example (pseudocode):**
-```csharp
-private volatile bool _isRetrying;
+**When to use:** Always, for this class of project. Prevents business logic from leaking into HTTP handlers and makes the hardware layer reusable from scripts like `detect_hwmon.py`.
 
-public Task BeginRetryLoopAsync(CancellationToken ct = default)
-{
-    if (_isRetrying || _isConnected) return Task.CompletedTask;
-    _isRetrying = true;
-    _ = ReconnectWithBackoffAsync(ct);  // existing method, extended to accept CT
-    return Task.CompletedTask;
+**Trade-offs:** Small extra indirection for a small project, but the benefit is clear separation: you can test hardware logic without a running HTTP server.
+
+**Example:**
+```python
+# api/routes.py
+@router.post("/fan/speed")
+async def set_fan_speed(cmd: FanSpeedCommand):
+    applied = fan_control.set_pwm(cmd.pwm)   # clamping lives here
+    logger.info(f"PWM set to {applied} at {datetime.now()}")
+    return {"applied_pwm": applied}
+
+# hardware/fan_control.py
+def set_pwm(value: int) -> int:
+    clamped = max(PWM_FLOOR, min(255, value))
+    Path(config.PWM_PATH).write_text(str(clamped))
+    return clamped
+```
+
+### Pattern 3: Client-Side Polling (not WebSockets)
+
+**What:** The frontend polls `GET /api/stats` every 2-3 seconds via `setInterval` + `fetch`. No WebSocket connection, no server-sent events.
+
+**When to use:** When the data update frequency is low (2-3s), the number of concurrent clients is 1-2 (homelab), and simplicity is paramount. WebSockets add real-time feel but also connection management, reconnection logic, and complexity that is not warranted here.
+
+**Trade-offs:** Each poll is a full HTTP round-trip. At 2-3s intervals with 1-2 users this is negligible. The slight latency (up to one poll interval) is acceptable for a manual fan controller.
+
+**Example:**
+```javascript
+async function refreshStats() {
+    const data = await fetch('/api/stats').then(r => r.json());
+    updateTemperatureDisplay(data.cpu_temp_c);
+    updateFanDisplay(data.fan_rpm);
+    updateCpuUsage(data.cpu_usage_pct);
 }
+setInterval(refreshStats, 2500);
 ```
-
-### Pattern 3: Testable Subclass Override (already established)
-
-**What:** `MonitoringService.ReadCpuUsageAsync` is `protected virtual` so tests can subclass and override it without `/proc/stat`. Apply the same pattern to any new method that requires real SSH.
-
-**When to use:** When a method is a narrow I/O seam and the surrounding logic (parsing, error handling) is the thing being tested.
-
-**Trade-offs:** Subclassing for testing is a lighter-weight alternative to full mocking. The codebase uses both: NSubstitute mocks for interfaces (`ISysfsReader`, `ISshConnectionManager`), subclass overrides for protected methods on concrete classes. Keep them consistent — don't add new protected virtual methods where an interface mock would serve equally well.
-
-### Pattern 4: FakeSshClientAdapter for Connection Manager Tests
-
-**What:** `FakeSshClientAdapter` implements `ISshClientAdapter` and exposes `SimulateError(Exception)` to trigger `ErrorOccurred` in tests. This is the established seam for testing `SshConnectionManager` state machine without real SSH.
-
-**When to use:** All `SshConnectionManager` tests use this. Any new behavior (e.g., `BeginRetryLoopAsync`, `ConnectionStateChanged`) should be tested via `FakeSshClientAdapter.SimulateError` or `FakeSshClientAdapter.Connect`.
-
-**Extension for v1.1:** Add helpers to `FakeSshClientAdapter`:
-```csharp
-// Track how many reconnect attempts were initiated
-public int ConnectCallCount { get; private set; }
-
-// Allow Connect() to fail N times then succeed
-public void FailNextConnects(int times, Exception ex) { ... }
-```
-
----
 
 ## Data Flow
 
-### Connection State Flow (New for v1.1)
+### Read Flow (polling)
 
 ```
-SSH drops mid-run (or fails at startup)
+Browser setInterval (2-3s)
+    │
+    ▼  GET /api/stats
+FastAPI route handler
+    │
+    ▼  hardware/reader.py
+psutil.sensors_temperatures()    →  CPU temp (°C)
+psutil.sensors_fans()            →  Fan RPM
+psutil.cpu_percent()             →  CPU usage (%)
+    │
+    ▼  JSON response
+{"cpu_temp_c": 52, "fan_rpm": 1200, "cpu_usage_pct": 14}
     │
     ▼
-SshConnectionManager.OnErrorOccurred (or ConnectAsync catch in HardwareStartupValidator)
+Browser DOM update (color-coded temp, RPM display)
+```
+
+### Write Flow (PWM control)
+
+```
+User moves slider
+    │  (500ms debounce)
+    ▼  POST /api/fan/speed  {"pwm": 180}
+FastAPI route — Pydantic validates int 0-255
     │
-    ├─► _isConnected = false
-    ├─► ConnectionStateChanged.Invoke(false)   ← NEW
-    │       │
-    │       ├─► Index.razor.OnConnectionStateChanged → _isConnected=false → StateHasChanged
-    │       │     └─► dimmed stats, reconnecting banner appears
-    │       │
-    │       └─► MonitoringService._paused = true  (if subscribed — Approach B)
-    │             or: next SampleAsync() checks IsConnected directly (Approach A)
+    ▼  hardware/fan_control.set_pwm(180)
+Clamp: max(PWM_FLOOR=30, min(255, 180)) = 180
+Write "180" → /sys/class/hwmon/hwmonX/pwm1
+Log: "2026-03-03T14:32:00 PWM set to 180"
     │
-    └─► BeginRetryLoopAsync (background)
-            │
-            ▼  (backoff loop: 2s → 4s → 8s → 16s → 30s → 30s → …)
-        ConnectAsync() attempt
-            │
-            ├── FAIL → wait, retry
-            └── SUCCESS
-                    │
-                    ├─► _isConnected = true
-                    ├─► ConnectionStateChanged.Invoke(true)   ← NEW
-                    │       │
-                    │       └─► Index.razor → _isConnected=true → StateHasChanged
-                    │             └─► reconnecting banner removed, stats active
-                    │
-                    └─► MonitoringService resumes sampling (no restart needed —
-                          next tick reads IsConnected=true, proceeds normally)
+    ▼  {"applied_pwm": 180}
+Browser: update slider label, optionally show warning if < 40
 ```
 
-### Monitoring Pause Flow (v1.1 Approach A)
+### Startup / Shutdown Flow
 
 ```
-PeriodicTimer fires (3s)
+docker run (or systemd start)
     │
-    ▼
-MonitoringService.SampleAsync()
+    ▼  uvicorn starts (exec form — Python is PID 1)
+lifespan startup:
+    write "1" → /sys/class/hwmon/hwmonX/pwm1_enable  (manual mode)
     │
-    ├─ IsConnected == false?
-    │   └─► _logger.LogDebug("SSH disconnected — skipping sample")
-    │       return   ← no throw, no stale data written to buffer
+    ▼  App serves requests
     │
-    └─ IsConnected == true
-        └─► (existing read-parse-buffer-notify flow — unchanged)
-```
-
-### Test Data Flow for SSH-Dependent Services
-
-```
-Test
+docker stop → SIGTERM → Python PID 1 receives signal
     │
-    ▼
-FakeSshClientAdapter
-    │ .Connect()            → sets IsConnected=true, KeepAliveSetBeforeConnect flag
-    │ .SimulateError(ex)    → fires ErrorOccurred, sets IsConnected=false
-    │ .FailNextConnects(n)  → next N Connect() calls throw, then succeed
-    │ .ConnectCallCount     → observable retry attempts
+    ▼  lifespan finally block:
+    write "2" → /sys/class/hwmon/hwmonX/pwm1_enable  (auto mode restored)
     │
-    ▼
-SshConnectionManager (real implementation under test)
-    │ .IsConnected
-    │ .ConnectionStateChanged event
-    │ .BeginRetryLoopAsync()
+    ▼  Process exits cleanly
+```
+
+### hwmon Path Discovery Flow (one-time setup)
+
+```
+Developer runs: python scripts/detect_hwmon.py
     │
-    ▼
-NSubstitute mocks for ISshConnectionManager
-    │ (used in HardwareStartupValidator, MonitoringService tests)
-    │ substitute.ConnectionStateChanged += ...  supported natively by NSubstitute
+    ▼  Scan /sys/class/hwmon/hwmon*/name
+    Match name containing "it87" or similar
+    Print matched paths for pwm1, fan1_input
     │
-    ▼
-bUnit for Blazor component tests (WarningBannerTests, ConnectionStatusTests)
-    │ RegisterServices() wires mocks into DI
-    │ InvokeAsync triggers lifecycle
-    │ WaitForState polls rendered markup
+    ▼  Developer copies paths into .env file
+HWMON_PWM_PATH=/sys/class/hwmon/hwmon2/pwm1
+HWMON_FAN_INPUT_PATH=/sys/class/hwmon/hwmon2/fan1_input
+    │
+    ▼  Container reads .env on startup via config.py
 ```
-
----
-
-## Build Order (Dependency Graph for v1.1)
-
-Dependencies flow downward. Build in this order to avoid testing unfinished seams:
-
-```
-1. ISshConnectionManager interface additions
-   (ConnectionStateChanged event, BeginRetryLoopAsync signature)
-   ↓
-2. SshConnectionManager implementation
-   (fire ConnectionStateChanged, implement BeginRetryLoopAsync, idempotent guard)
-   ↓
-3. FakeSshClientAdapter extensions
-   (ConnectCallCount, FailNextConnects — needed before tests can cover retry)
-   ↓
-4. SshConnectionManagerTests — NEW tests
-   (ConnectionStateChanged fires on connect/error, BeginRetryLoopAsync retries until success)
-   ↓
-5. HardwareStartupValidator modification
-   (call BeginRetryLoopAsync on SSH failure)
-   ↓
-6. HardwareStartupValidatorSshTests — NEW tests
-   (verifies retry is delegated, verifies StartupStatus still set on first failure)
-   ↓
-7. MonitoringService modification
-   (inject ISshConnectionManager, add pause guard in SampleAsync)
-   ↓
-8. MonitoringServiceTests — NEW tests
-   (SampleAsync skips when IsConnected=false, resumes when true)
-   ↓
-9. Index.razor modification
-   (subscribe ConnectionStateChanged, add reconnecting banner)
-   ↓
-10. ConnectionStatusTests (bUnit) — NEW
-    (reconnecting banner appears/disappears on state change events)
-```
-
-**Critical ordering constraint:** Steps 1-4 must complete before 5-8. `SshConnectionManager` changes must compile and have passing tests before dependent services are modified — otherwise a bad `SshConnectionManager` breaks the entire test suite.
-
----
-
-## Integration Points
-
-### New Seams Introduced in v1.1
-
-| Boundary | Type | Notes |
-|----------|------|-------|
-| `SshConnectionManager` → `Index.razor` | `event EventHandler<bool>` | Subscribe in `OnInitializedAsync`, unsubscribe in `Dispose`. Call `InvokeAsync(StateHasChanged)` — same pattern as `DashboardNotificationService.OnReading`. |
-| `HardwareStartupValidator` → `SshConnectionManager` | Method call: `BeginRetryLoopAsync(ct)` | One call per SSH exception catch block. The manager must be idempotent. |
-| `MonitoringService` → `SshConnectionManager` | Property read: `IsConnected` | Read at top of `SampleAsync`. No event subscription needed unless Approach B is chosen. |
-| `SshConnectionManager` → host `CancellationToken` | `CancellationToken` parameter to `BeginRetryLoopAsync` | Passed from `HardwareStartupValidator.StartAsync(cancellationToken)`. The retry loop stops cleanly on host shutdown. |
-
-### Existing Seams (unchanged)
-
-| Boundary | Communication | Notes |
-|----------|---------------|-------|
-| `MonitoringService` → `DashboardNotificationService` | `Action<SystemReading>` event | Unchanged — notifications only sent when sample succeeds |
-| `SshSysfsReader` → `SshConnectionManager` | `ISshConnectionManager.RunCommandAsync` | Unchanged — throws `InvalidOperationException` when disconnected |
-| `FanControlService` → `ISysfsReader` | Interface method call | Unchanged — exception propagates to caller (Index.razor) |
-| `HardwareStartupValidator` → `StartupStatus` | Direct write (`SetError`) | Unchanged — permanent error display |
-
----
-
-## Anti-Patterns
-
-### Anti-Pattern 1: Long-Running Retry Loop in HardwareStartupValidator.StartAsync
-
-**What people do:** Put a `while (!connected) { await Task.Delay; try ConnectAsync; }` loop directly inside `HardwareStartupValidator.StartAsync`.
-
-**Why it's wrong:** `IHostedService.StartAsync` is meant to complete quickly. Long-running work in `StartAsync` delays all other hosted services from starting and blocks the host startup pipeline. It also makes `StopAsync` and `CancellationToken` handling complex.
-
-**Do this instead:** `StartAsync` catches the SSH exception, calls `_ssh.BeginRetryLoopAsync(ct)` (which returns immediately), and returns. The loop runs as a fire-and-forget background task inside `SshConnectionManager` which already manages this pattern.
-
-### Anti-Pattern 2: Polling IsConnected in MonitoringService on a Separate Timer
-
-**What people do:** Add a second `PeriodicTimer` inside `MonitoringService` that polls `IsConnected` every few seconds and resumes monitoring.
-
-**Why it's wrong:** Two timers in one `BackgroundService` are harder to reason about and cancel cleanly. The existing 3s `PeriodicTimer` already provides the right cadence — just check `IsConnected` at the top of each tick.
-
-**Do this instead:** Single `PeriodicTimer`. At the start of `SampleAsync`, check `_ssh.IsConnected`. If false, return. On reconnect, the next tick naturally proceeds. Zero additional timers.
-
-### Anti-Pattern 3: Clearing StartupStatus on Reconnect
-
-**What people do:** When `ConnectionStateChanged(true)` fires, call `startupStatus.ClearError()` to hide the initial error banner.
-
-**Why it's wrong:** `StartupStatus` records a startup-time validation failure (bad credentials, wrong path). Clearing it on reconnect hides information the user needs to know their configuration had errors. The reconnection banner should be separate from the startup error banner. The startup error remains visible even after reconnect (since paths may still be wrong even if SSH recovers).
-
-**Do this instead:** Show reconnecting state via `!_isConnected && !Startup.HasError`. The startup error banner (`Startup.HasError`) remains independently visible. Use CSS ordering/priority to show whichever is relevant.
-
-### Anti-Pattern 4: Raising ConnectionStateChanged Redundantly
-
-**What people do:** Fire `ConnectionStateChanged` on every call to `IsConnected` getter, or raise it even when state hasn't changed (e.g., `OnErrorOccurred` called twice in quick succession).
-
-**Why it's wrong:** Redundant state-change events cause redundant `StateHasChanged` calls in Blazor, which re-renders the component unnecessarily and can cause visual flicker.
-
-**Do this instead:** Guard the event fire with a state-change check:
-```csharp
-var wasConnected = _isConnected;
-_isConnected = false;
-if (wasConnected)  // only fire if state actually changed
-    ConnectionStateChanged?.Invoke(this, false);
-```
-
----
-
-## Test Architecture Patterns
-
-### Pattern A: `FakeSshClientAdapter` for SshConnectionManager Unit Tests
-
-**Tool:** Hand-rolled fake (already exists in test project).
-**Use for:** Testing `SshConnectionManager` state machine — connect, disconnect, retry, backoff, `ConnectionStateChanged` events.
-**Do not use:** NSubstitute for `ISshClientAdapter` — the fake's `SimulateError` method (firing the `ErrorOccurred` event) is easier and more realistic than NSubstitute event raising.
-
-### Pattern B: NSubstitute for ISshConnectionManager in Service Tests
-
-**Tool:** NSubstitute (already a test dependency).
-**Use for:** Testing `HardwareStartupValidator`, `MonitoringService` in isolation from real SSH.
-**Setup for ConnectionStateChanged:**
-```csharp
-var ssh = Substitute.For<ISshConnectionManager>();
-// To simulate connection drop in a test:
-ssh.IsConnected.Returns(false);
-// To raise the event from NSubstitute:
-ssh.ConnectionStateChanged += Raise.EventWith(false);
-```
-NSubstitute supports `Raise.EventWith` for standard `EventHandler<T>` patterns.
-
-### Pattern C: bUnit + NSubstitute for Blazor Component Tests
-
-**Tool:** bUnit (already a test dependency).
-**Use for:** Testing `Index.razor` renders the reconnecting banner, dims stats, disables buttons when `_isConnected = false`.
-**Setup:**
-```csharp
-var ssh = Substitute.For<ISshConnectionManager>();
-ssh.IsConnected.Returns(false);
-Services.AddSingleton(ssh);
-// Render, then raise the event to simulate reconnect:
-await cut.InvokeAsync(() =>
-    ssh.ConnectionStateChanged += Raise.EventWith(true));
-```
-
-### Pattern D: TestHostApplicationLifetime for Lifecycle Tests
-
-**Tool:** `TestHostApplicationLifetime` (already exists in `SafetyLifecycleServiceTests`).
-**Use for:** Any new test that needs to trigger `ApplicationStarted`/`Stopping` without a real host.
-**Do not duplicate:** This helper is already in the test project. Import it via `internal sealed class` — it is already `internal` so accessible across test files in the same assembly.
-
----
 
 ## Scaling Considerations
 
-This is a single-user homelab tool. Scaling is not a concern. The only relevant operational boundary:
+This is a single-host homelab tool. Scaling is not a goal. The table below captures only the relevant operational boundary.
 
-| Concern | Current State | v1.1 Change |
-|---------|---------------|-------------|
-| SSH disconnect during homelab router reboot | Monitoring pauses, dashboard dims | Monitoring pauses cleanly, dashboard shows reconnecting, auto-resumes |
-| SSH never connects (wrong credentials) | Dashboard shows startup error permanently | Same, plus retry loop runs in background (with correct credentials never provided, retry loop runs indefinitely but logs at warning — acceptable) |
-| Multiple browser tabs open | Each tab is a separate Blazor circuit, each subscribes `OnReading` and `ConnectionStateChanged` | Each tab independently unsubscribes in `Dispose`. No shared tab state. |
+| Scale | Architecture Adjustment |
+|-------|--------------------------|
+| 1-2 concurrent users | No changes needed — single uvicorn worker is ideal. Multiple workers would each try to own the hardware state. |
+| Single host, one fan | Current design. Hardcoded to one PWM output via env var. |
+| Multiple fans | Extend `config.py` to list multiple `(pwm_path, fan_input_path)` pairs. Fan service iterates over them. |
+| Database / history | Out of scope for v1. If ever needed, add SQLite with a simple append-only log table. Do not add Postgres for this use case. |
 
----
+### Single-Worker Constraint
+
+Run uvicorn with exactly one worker (`--workers 1`). If multiple workers ran, each would write conflicting PWM values and each lifespan would try to toggle `pwm1_enable`, causing race conditions on the hardware.
+
+## Anti-Patterns
+
+### Anti-Pattern 1: Hardcoding hwmon Paths
+
+**What people do:** Write `/sys/class/hwmon/hwmon1/pwm1` directly in the source code.
+**Why it's wrong:** The hwmon index number (`hwmon1`, `hwmon2`, etc.) is assigned by the kernel based on module load order and changes across reboots. The hardcoded path silently reads from the wrong device.
+**Do this instead:** Load paths from environment variables. Provide `scripts/detect_hwmon.py` to discover correct paths at setup time. Document that paths must be verified after kernel updates.
+
+### Anti-Pattern 2: Writing PWM from the API Route Handler
+
+**What people do:** Put `open('/sys/class/hwmon/...', 'w').write(str(value))` directly inside the FastAPI route function.
+**Why it's wrong:** The route handler now has knowledge of filesystem paths and clamping logic. It becomes impossible to test the safety logic (floor, ceiling, logging) without an HTTP request. The logic is also duplicated if a shutdown hook needs to write the same file.
+**Do this instead:** Route handler calls `fan_control.set_pwm(value)`. All sysfs writes, clamping, and logging live in `fan_control.py`.
+
+### Anti-Pattern 3: Using Shell Form CMD in Dockerfile
+
+**What people do:** `CMD python main.py` (shell form) in the Dockerfile.
+**Why it's wrong:** The shell (`/bin/sh`) becomes PID 1 and does not forward SIGTERM to the Python process. When `docker stop` fires, Python never receives SIGTERM, the lifespan shutdown block never runs, and `pwm1_enable` is never restored to auto mode. The fan stays in manual mode at whatever PWM value was last written.
+**Do this instead:** `CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]` (exec form). Python/uvicorn becomes PID 1 and receives SIGTERM directly.
+
+### Anti-Pattern 4: Polling via WebSockets
+
+**What people do:** Add a WebSocket endpoint for "real-time" stats updates to avoid polling.
+**Why it's wrong:** For a 2-3 second update interval with 1-2 users, WebSocket complexity (connection management, reconnect on drop, browser tab visibility handling) is pure overhead. HTTP polling is simpler, more debuggable, and completely sufficient.
+**Do this instead:** `setInterval` + `fetch` on the frontend. Only consider WebSockets if update frequency drops below 500ms or connection count grows to hundreds of clients.
+
+### Anti-Pattern 5: Running Multiple uvicorn Workers
+
+**What people do:** `uvicorn main:app --workers 4` to "improve performance."
+**Why it's wrong:** Hardware state (pwm1_enable mode) is global. Multiple workers create race conditions on who owns the manual mode flag. The fan may flicker between manual and auto as workers start/stop. Shutdown becomes non-deterministic — only one worker's lifespan finally block actually runs last.
+**Do this instead:** Single worker only. Hardware I/O is never the bottleneck for a local dashboard with 1-2 users.
+
+## Integration Points
+
+### External Services
+
+| Service | Integration Pattern | Notes |
+|---------|---------------------|-------|
+| Linux hwmon sysfs | Direct file read/write via `pathlib.Path` | Requires `--privileged` Docker flag. Use full absolute paths from `.env`. |
+| psutil | Python library import | Wraps hwmon reads. Use for temperature and RPM reads. Falls back to sysfs if psutil sensors return empty. |
+| Docker host network | Port 8080 exposed in Dockerfile | Access from LAN browser. No auth needed for homelab. |
+
+### Internal Boundaries
+
+| Boundary | Communication | Notes |
+|----------|---------------|-------|
+| API routes ↔ Fan Service | Direct Python function call | Synchronous is fine — sysfs writes are fast (microseconds). No async needed. |
+| API routes ↔ Hardware Reader | Direct Python function call | `psutil` calls are blocking but complete in <1ms. Wrap in `asyncio.to_thread` if ever a concern. |
+| Frontend ↔ Backend | HTTP/JSON REST | `GET /api/stats` (read), `POST /api/fan/speed` (write), `POST /api/fan/restore` (restore auto). |
+| Config ↔ All modules | Module-level import | `config.py` is imported at startup. No dependency injection framework needed at this scale. |
+| Lifespan ↔ Fan Service | Direct call in context manager | `enable_manual()` in startup branch, `restore_auto()` in finally branch. |
+
+## Build Order Implications
+
+Components have clear dependencies. Build in this order to avoid blocking:
+
+1. **config.py + detect_hwmon.py** — No dependencies. Foundation for everything else. Validate that paths load from env and detect_hwmon.py correctly identifies hardware paths.
+
+2. **hardware/reader.py + hardware/fan_control.py** — Depends on config.py. Build and manually test sysfs reads/writes before any HTTP layer exists. Verifies the hardware access works in the privileged container context.
+
+3. **main.py lifespan manager** — Depends on fan_control.py. Validates the startup/shutdown state transitions work correctly before routes are built.
+
+4. **api/routes.py** — Depends on reader.py, fan_control.py, and lifespan. Can be tested with curl/httpie before the frontend exists.
+
+5. **static/ frontend** — Depends on the API being stable. Build last. The UI is a consumer of the API, not a producer. Design API contract first.
 
 ## Sources
 
-- Direct code inspection of `SshConnectionManager.cs`, `HardwareStartupValidator.cs`, `MonitoringService.cs`, `Index.razor`, `DashboardNotificationService.cs`, `StartupStatus.cs`, `SafetyLifecycleService.cs` (HIGH confidence — source of truth)
-- Existing test patterns from `SshConnectionManagerTests.cs`, `HardwareStartupValidatorSshTests.cs`, `MonitoringServiceTests.cs`, `SafetyLifecycleServiceTests.cs`, `WarningBannerTests.cs` (HIGH confidence — live test suite)
-- NSubstitute documentation: `Raise.EventWith` for event raising in substitutes (MEDIUM confidence — from training data, version 5.3.0 in use)
-- bUnit documentation: `InvokeAsync` and `WaitForState` patterns (MEDIUM confidence — bUnit 2.5.3 in use, patterns confirmed in existing test suite)
+- [Fan speed control — ArchWiki](https://wiki.archlinux.org/title/Fan_speed_control) (HIGH confidence — official community documentation)
+- [Linux Kernel hwmon sysfs-interface documentation](https://www.kernel.org/doc/Documentation/hwmon/sysfs-interface) (HIGH confidence — kernel official docs)
+- [FastAPI Background Tasks](https://fastapi.tiangolo.com/tutorial/background-tasks/) (HIGH confidence — official FastAPI docs)
+- [FastAPI Static Files](https://fastapi.tiangolo.com/tutorial/static-files/) (HIGH confidence — official FastAPI docs)
+- [afancontrol documentation](https://afancontrol.readthedocs.io/en/latest/) (MEDIUM confidence — well-maintained open source project)
+- [hhfc — Hwmon Handheld Fan Controller](https://github.com/Samsagax/hhfc) (MEDIUM confidence — open source reference implementation)
+- [PID 1 Signal Handling in Docker — Peter Malmgren](https://petermalmgren.com/signal-handling-docker/) (MEDIUM confidence — widely cited, verified against Docker docs)
+- [Pi Fan Dashboard — JustASquirrelinAround](https://github.com/JustASquirrelinAround/pifandashboard) (MEDIUM confidence — direct comparable project)
+- [psutil documentation](https://psutil.readthedocs.io/) (HIGH confidence — official library docs)
 
 ---
-
-*Architecture research for: NAS Fan Controller v1.1 — SSH Resilience and Test Coverage*
-*Researched: 2026-04-12*
+*Architecture research for: NAS Fan Controller Dashboard (FastAPI + sysfs/hwmon + Docker)*
+*Researched: 2026-03-03*
