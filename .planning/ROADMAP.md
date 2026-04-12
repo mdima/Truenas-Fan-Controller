@@ -50,7 +50,9 @@ Plans:
   1. When SSH is disconnected, MonitoringService skips samples at debug log level — no warning spam every 3 seconds
   2. When SSH reconnects, monitoring and fan control resume automatically without user action or container restart
   3. FanControlService rejects PWM writes while disconnected without crashing or logging errors
-**Plans**: TBD
+**Plans**: 1 plan
+Plans:
+- [ ] 06-01-PLAN.md — MonitoringService ISshConnectionManager guard + disconnect/resume tests
 
 ### Phase 7: Dashboard Reconnect UI
 **Goal**: Users see a visible reconnecting state in the dashboard when SSH is disconnected, and the UI transitions smoothly back to normal when connection is restored
@@ -85,6 +87,6 @@ Plans:
 | 3. Blazor Dashboard | v1.0 | 3/3 | Complete | 2026-03-04 |
 | 4. Docker Deployment | v1.0 | 2/2 | Complete | 2026-03-04 |
 | 5. SSH Resilience Core | v1.1 | 2/2 | Complete    | 2026-04-12 |
-| 6. Service Resilience | v1.1 | 0/? | Not started | - |
+| 6. Service Resilience | v1.1 | 0/1 | Not started | - |
 | 7. Dashboard Reconnect UI | v1.1 | 0/? | Not started | - |
 | 8. Test Coverage | v1.1 | 0/? | Not started | - |
