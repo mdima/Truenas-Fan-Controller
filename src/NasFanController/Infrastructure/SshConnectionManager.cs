@@ -42,6 +42,9 @@ public sealed class SshConnectionManager : ISshConnectionManager
     /// <inheritdoc/>
     public bool IsConnected => _isConnected;
 
+    /// <summary>Retry delay between reconnect attempts. Production default: 60 seconds. Override in tests for fast iteration.</summary>
+    internal TimeSpan RetryDelay { get; set; } = TimeSpan.FromSeconds(60);
+
     /// <inheritdoc/>
     public event EventHandler<bool>? ConnectionStateChanged;
 
@@ -131,10 +134,10 @@ public sealed class SshConnectionManager : ISshConnectionManager
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "SSH transient failure — retrying in 60s");
+                    _logger.LogWarning(ex, "SSH transient failure — retrying in {Delay}", RetryDelay);
                     try
                     {
-                        await Task.Delay(TimeSpan.FromSeconds(60), ct);
+                        await Task.Delay(RetryDelay, ct);
                     }
                     catch (OperationCanceledException)
                     {
