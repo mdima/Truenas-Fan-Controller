@@ -2,9 +2,30 @@
 @implements IDisposable
 @using System.Linq
 @using System.Globalization
+@using System.Threading
 @using NasFanController.Helpers
 
 <PageTitle>NAS Fan Controller</PageTitle>
+
+@if (_isReconnecting)
+{
+    <div class="reconnect-banner reconnect-banner--retrying">
+        <span class="reconnect-pulse-dot"></span>
+        Connection lost — retrying...
+    </div>
+}
+else if (_reconnectedConfirmation)
+{
+    <div class="reconnect-banner reconnect-banner--connected">
+        Connected
+    </div>
+}
+else if (_authFailed)
+{
+    <div class="reconnect-banner reconnect-banner--auth-failed">
+        Authentication failed — check credentials
+    </div>
+}
 
 @if (Startup.HasError)
 {
@@ -111,6 +132,10 @@
     private double[] _cpuData = Array.Empty<double>();
     private double[] _rpmData = Array.Empty<double>();
     private bool _isConnected = true;
+    private bool _isReconnecting;
+    private bool _reconnectedConfirmation;
+    private bool _authFailed;
+    private Timer? _confirmationTimer;
 
     // Fan control state
     private int _sliderValue = 128;
@@ -119,11 +144,17 @@
     private bool _isApplying = false;
     private CancellationTokenSource? _debounceCts;
 
-    private string DimClass => _isConnected ? "" : "disconnected-dimmed";
+    private string DimClass => _isConnected && !_isReconnecting ? "" : "disconnected-dimmed";
 
     protected override async Task OnInitializedAsync()
     {
         Notifications.OnReading += OnReadingReceived;
+        SshManager.ConnectionStateChanged += OnConnectionStateChanged;
+        _confirmationTimer = new Timer(_ =>
+        {
+            _reconnectedConfirmation = false;
+            InvokeAsync(StateHasChanged);
+        }, null, Timeout.Infinite, Timeout.Infinite);
 
         // Load initial data from buffer
         var snapshot = Buffer.GetAll();
@@ -177,6 +208,38 @@
         catch (ObjectDisposedException) { }
     }
 
+    private async void OnConnectionStateChanged(object? sender, bool connected)
+    {
+        try
+        {
+            if (connected)
+            {
+                _isConnected = true;
+                _isReconnecting = false;
+                _authFailed = false;
+                _reconnectedConfirmation = true;
+                _confirmationTimer?.Change(2500, Timeout.Infinite);
+                await InvokeAsync(StateHasChanged);
+            }
+            else if (SshManager.IsAuthFailed)
+            {
+                _isConnected = false;
+                _isReconnecting = false;
+                _authFailed = true;
+                _reconnectedConfirmation = false;
+                await InvokeAsync(StateHasChanged);
+            }
+            else
+            {
+                _isConnected = false;
+                _isReconnecting = true;
+                _reconnectedConfirmation = false;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (ObjectDisposedException) { }
+    }
+
     private async Task OnSliderInput(ChangeEventArgs e)
     {
         if (!int.TryParse(e.Value?.ToString(), out var newValue)) return;
@@ -217,6 +280,8 @@
     public void Dispose()
     {
         Notifications.OnReading -= OnReadingReceived;
+        SshManager.ConnectionStateChanged -= OnConnectionStateChanged;
+        _confirmationTimer?.Dispose();
         _debounceCts?.Cancel();
         _debounceCts?.Dispose();
     }

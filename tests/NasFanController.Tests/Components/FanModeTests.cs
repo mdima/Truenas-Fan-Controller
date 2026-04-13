@@ -9,7 +9,7 @@ using Xunit;
 namespace NasFanController.Tests.Components;
 
 [Trait("Category", "Unit")]
-public class FanModeTests : TestContext
+public class FanModeTests : BunitContext
 {
     private IFanControlService _fanControl = default!;
 

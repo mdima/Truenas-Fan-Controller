@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@implements IDisposable
 @using Microsoft.Extensions.Options
 @inject NasFanController.Infrastructure.ISshConnectionManager SshManager
 @inject IOptions<NasFanController.Hardware.SshOptions> SshOpts
@@ -7,7 +8,7 @@
     <header class="app-header">
         <span class="app-title">NAS Fan Controller</span>
         <span class="host-info">
-            <span class="connection-dot @(SshManager.IsConnected ? "dot-connected" : "dot-disconnected")"></span>
+            <span class="connection-dot @DotClass" aria-label="@DotAriaLabel"></span>
             @SshOpts.Value.Host
         </span>
     </header>
@@ -15,3 +16,46 @@
         @Body
     </main>
 </div>
+
+@code {
+    private bool _isReconnecting;
+
+    private string DotClass => _isReconnecting ? "dot-reconnecting"
+        : SshManager.IsConnected ? "dot-connected"
+        : "dot-disconnected";
+
+    private string DotAriaLabel => _isReconnecting ? "Reconnecting"
+        : SshManager.IsConnected ? "Connected"
+        : "Disconnected";
+
+    protected override void OnInitialized()
+    {
+        SshManager.ConnectionStateChanged += OnConnectionStateChanged;
+    }
+
+    private async void OnConnectionStateChanged(object? sender, bool connected)
+    {
+        try
+        {
+            if (connected)
+            {
+                _isReconnecting = false;
+            }
+            else if (SshManager.IsAuthFailed)
+            {
+                _isReconnecting = false;
+            }
+            else
+            {
+                _isReconnecting = true;
+            }
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException) { }
+    }
+
+    public void Dispose()
+    {
+        SshManager.ConnectionStateChanged -= OnConnectionStateChanged;
+    }
+}

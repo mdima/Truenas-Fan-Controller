@@ -9,7 +9,7 @@ using Xunit;
 namespace NasFanController.Tests.Components;
 
 [Trait("Category", "Unit")]
-public class WarningBannerTests : TestContext
+public class WarningBannerTests : BunitContext
 {
     private void RegisterServices(int pwmEnable = 1, int currentPwm = 35, bool isConnected = true)
     {

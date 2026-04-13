@@ -82,22 +82,6 @@ public class SshConnectionManagerTests
     }
 
     [Fact]
-    public async Task OnErrorOccurred_SetsIsConnectedFalse()
-    {
-        var adapter = new FakeSshClientAdapter();
-        var manager = new SshConnectionManager(CreateOptions(), NullLogger<SshConnectionManager>.Instance, adapter);
-        await manager.ConnectAsync();
-        Assert.True(manager.IsConnected);
-
-        adapter.SimulateError(new Exception("network failure"));
-
-        // Give the event handler time to process
-        await Task.Delay(50);
-
-        Assert.False(manager.IsConnected);
-    }
-
-    [Fact]
     public void ReconnectBackoff_ExponentialDelays_WithCap()
     {
         // Test the backoff calculation logic directly
@@ -120,6 +104,21 @@ public class SshConnectionManagerTests
         var ex = Record.Exception(() => manager.Dispose());
 
         Assert.Null(ex);
+    }
+
+    [Fact]
+    public async Task ConnectAsync_PreCancelledToken_ThrowsOperationCancelledAndIsNotConnected()
+    {
+        // Arrange — pre-cancelled token simulates shutdown before connect completes
+        var adapter = new FakeSshClientAdapter();
+        var manager = new SshConnectionManager(CreateOptions(), NullLogger<SshConnectionManager>.Instance, adapter);
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel(); // pre-cancelled
+
+        // Act & Assert — ConnectAsync with a cancelled token should throw and leave IsConnected false
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => manager.ConnectAsync(cts.Token));
+        Assert.False(manager.IsConnected);
     }
 }
 

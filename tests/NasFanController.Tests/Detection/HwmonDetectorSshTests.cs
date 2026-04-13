@@ -98,6 +98,103 @@ public class HwmonDetectorSshTests
         Assert.Contains("SSH__Password=", text);
     }
 
+    // -----------------------------------------------------------------------
+    // TestWriteAccess error paths
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public void RunDetect_WriteTestPermissionDenied_PrintsFailed()
+    {
+        // Arrange — full chip scenario, but printf (write test) throws with "Permission denied"
+        SetupSingleChipScenario();
+        _ssh.RunCommandAsync(Arg.Is<string>(s => s.StartsWith("printf")), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("SSH command failed (exit 1): ...\nPermission denied"));
+
+        var output = new System.Text.StringBuilder();
+        var writer = new System.IO.StringWriter(output);
+        Console.SetOut(writer);
+
+        try
+        {
+            HwmonDetector.RunDetect(_ssh);
+            writer.Flush();
+        }
+        finally
+        {
+            Console.SetOut(new System.IO.StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true });
+        }
+
+        Assert.Contains("FAILED", output.ToString());
+    }
+
+    [Fact]
+    public void RunDetect_WriteTestGenericError_PrintsFailed()
+    {
+        // Arrange — full chip scenario, but printf throws a generic exception
+        SetupSingleChipScenario();
+        _ssh.RunCommandAsync(Arg.Is<string>(s => s.StartsWith("printf")), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new Exception("unexpected error"));
+
+        var output = new System.Text.StringBuilder();
+        var writer = new System.IO.StringWriter(output);
+        Console.SetOut(writer);
+
+        try
+        {
+            HwmonDetector.RunDetect(_ssh);
+            writer.Flush();
+        }
+        finally
+        {
+            Console.SetOut(new System.IO.StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true });
+        }
+
+        Assert.Contains("FAILED", output.ToString());
+    }
+
+    [Fact]
+    public void RunDetect_NoChipsWithPwmAndFan_PrintsWarning()
+    {
+        // Arrange — chip exists but has only temperature sensors (no PWM, no fan)
+        var hwmonDir = "/sys/class/hwmon/hwmon0";
+
+        _ssh.RunCommandAsync("test -d /sys/class/hwmon && echo 1 || echo 0", Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult("1"));
+        _ssh.RunCommandAsync("ls -d /sys/class/hwmon/hwmon* 2>/dev/null", Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(hwmonDir));
+        _ssh.RunCommandAsync($"test -f {hwmonDir}/name && echo 1 || echo 0", Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult("1"));
+        _ssh.RunCommandAsync($"cat {hwmonDir}/name", Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult("coretemp"));
+        // Only temperature — no fan, no PWM
+        _ssh.RunCommandAsync($"ls {hwmonDir}/temp*_input 2>/dev/null", Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult($"{hwmonDir}/temp1_input"));
+        _ssh.RunCommandAsync($"ls {hwmonDir}/fan*_input 2>/dev/null", Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(""));
+        _ssh.RunCommandAsync($"ls {hwmonDir}/pwm? 2>/dev/null", Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(""));
+        _ssh.RunCommandAsync($"ls {hwmonDir}/pwm*_enable 2>/dev/null", Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(""));
+
+        var output = new System.Text.StringBuilder();
+        var writer = new System.IO.StringWriter(output);
+        Console.SetOut(writer);
+
+        try
+        {
+            HwmonDetector.RunDetect(_ssh);
+            writer.Flush();
+        }
+        finally
+        {
+            Console.SetOut(new System.IO.StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true });
+        }
+
+        var text = output.ToString();
+        Assert.Contains("WARNING", text);
+        Assert.Contains("Manual configuration required", text);
+    }
+
     // Helper to set up a realistic scenario with one chip containing all capabilities
     private void SetupSingleChipScenario()
     {

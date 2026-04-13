@@ -25,10 +25,18 @@ Fan speed can be reliably read and manually controlled from a web browser, preve
 - ✓ Dark-themed responsive dashboard — v1.0
 - ✓ Docker Hub deployment — v1.0
 - ✓ cmd: prefix for midclt temperature queries — v1.0
+- ✓ SSH connection retry on startup failure and mid-run disconnects (60-120s cycle) — v1.1
+- ✓ Auth vs transient failure distinction (permanent error on wrong credentials) — v1.1
+- ✓ Dashboard reconnecting banner with state transitions — v1.1
+- ✓ MonitoringService silent skip during SSH disconnect — v1.1
+- ✓ Automatic resume of monitoring/fan control on reconnect — v1.1
+- ✓ StartupStatus cleared on successful reconnect — v1.1
+- ✓ Test packages updated (bUnit 2.7.2, coverlet 8.0.1) — v1.1
+- ✓ 150 unit/bUnit tests, coverage 68% → 75%+ — v1.1
 
 ### Active
 
-(None — next milestone not started)
+(No active milestone — run `/gsd-new-milestone` to start next version)
 
 ### Out of Scope
 
@@ -40,9 +48,10 @@ Fan speed can be reliably read and manually controlled from a web browser, preve
 
 ## Context
 
-Shipped v1.0 with 2,402 LOC (C#/Razor/CSS). Tech stack: .NET 10, Blazor Server, SSH.NET, SignalR.
+Shipped v1.1 with ~3,000 LOC production + ~2,500 LOC tests (C#/Razor/CSS). Tech stack: .NET 10, Blazor Server, SSH.NET, SignalR.
 Published on Docker Hub as `michele73/truenas-fan-controller`.
 GitHub: https://github.com/mdima/Truenas-Fan-Controller
+150 tests (xUnit + bUnit). SSH resilience with automatic retry/resume.
 
 ## Key Decisions
 
@@ -64,4 +73,22 @@ GitHub: https://github.com/mdima/Truenas-Fan-Controller
 - Minimum PWM floor 30 to prevent fan stall
 
 ---
-*Last updated: 2026-03-07 after v1.0 milestone*
+## Evolution
+
+This document evolves at phase transitions and milestone boundaries.
+
+**After each phase transition** (via `/gsd-transition`):
+1. Requirements invalidated? → Move to Out of Scope with reason
+2. Requirements validated? → Move to Validated with phase reference
+3. New requirements emerged? → Add to Active
+4. Decisions to log? → Add to Key Decisions
+5. "What This Is" still accurate? → Update if drifted
+
+**After each milestone** (via `/gsd-complete-milestone`):
+1. Full review of all sections
+2. Core Value check — still the right priority?
+3. Audit Out of Scope — reasons still valid?
+4. Update Context with current state
+
+---
+*Last updated: 2026-04-13 after v1.1 milestone completed*
