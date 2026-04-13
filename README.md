@@ -226,6 +226,29 @@ The app is a Blazor Server application running in a Docker container on any mach
 
 ---
 
+## Changelog
+
+### v1.1 — Resilience & Test Coverage
+
+- **SSH connection resilience** — the app now retries automatically when the TrueNAS host is unreachable at startup or disconnects mid-run, on a 60-120s cycle. Authentication failures (wrong credentials) are detected and stop retrying immediately with a clear error.
+- **Service resilience** — monitoring and fan control skip gracefully while SSH is disconnected (no log spam) and resume automatically when the connection is restored, without requiring a container restart.
+- **Dashboard reconnect banner** — a visible banner appears in the UI when the SSH connection is lost, showing the reconnecting state. It disappears automatically when the connection is restored.
+- **Improved test coverage** — 150 unit and bUnit tests covering resilience logic, service behavior, and dashboard state transitions. Test packages updated to bUnit 2.7.2, coverlet 8.0.1, Microsoft.NET.Test.Sdk 18.4.0.
+
+### v1.0 — Initial Release
+
+- Real-time CPU temperature, CPU usage, and fan RPM monitoring
+- Manual fan speed control via PWM slider with debounced auto-apply
+- Rolling 5-minute sparkline charts
+- Hardware path auto-detection utility (`--detect`)
+- Configurable hardware paths via environment variables
+- Automatic fan mode restoration on shutdown
+- SSH-based remote hardware access
+- Dark-themed responsive dashboard
+- Docker Hub deployment (`michele73/truenas-fan-controller`)
+
+---
+
 ## Development
 
 To build and run from source (requires .NET 10 SDK):
