@@ -33,7 +33,7 @@
 
 **Milestone Goal:** Eliminate startup/power-cycle crash loops and raise automated test coverage to ≥85%, then release v1.2.
 
-- [ ] **Phase 9: Startup-Ordering Fix** - Enable manual mode before the startup PWM probe; non-fatal exception handling; actionable EBUSY messaging
+- [x] **Phase 9: Startup-Ordering Fix** - Enable manual mode before the startup PWM probe; non-fatal exception handling; actionable EBUSY messaging — completed 2026-07-04
 - [ ] **Phase 10: Non-Fatal Probe Failures & Power-Cycle Survival** - Permanent reconnect re-validation, SSH command timeout, consecutive-failure dashboard state
 - [ ] **Phase 11: Test Coverage to ≥85%** - Coverage tooling reconciled, retry-loop/idempotency tests restored, per-file coverage floors enforced
 
@@ -88,6 +88,6 @@
 | 6. Service Resilience | v1.1 | 1/1 | Complete | 2026-04-12 |
 | 7. Dashboard Reconnect UI | v1.1 | 2/2 | Complete | 2026-04-12 |
 | 8. Test Coverage | v1.1 | 2/2 | Complete | 2026-04-12 |
-| 9. Startup-Ordering Fix | v1.2 | 0/TBD | Not started | - |
+| 9. Startup-Ordering Fix | v1.2 | 1/1 | Complete | 2026-07-04 |
 | 10. Non-Fatal Probe Failures & Power-Cycle Survival | v1.2 | 0/TBD | Not started | - |
 | 11. Test Coverage to ≥85% | v1.2 | 0/TBD | Not started | - |
