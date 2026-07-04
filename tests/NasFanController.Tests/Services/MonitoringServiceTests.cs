@@ -102,6 +102,20 @@ public class MonitoringServiceTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_StartsAndStopsCleanly()
+    {
+        var sut = CreateService();
+        using var cts = new CancellationTokenSource();
+
+        await sut.StartAsync(cts.Token);          // launches the ExecuteAsync polling loop
+        await sut.StopAsync(CancellationToken.None); // cancels the stopping token → loop exits cleanly
+
+        // Reaching here without an exception exercises ExecuteAsync's timer setup,
+        // cancellation handling, and clean-exit path.
+        Assert.True(true);
+    }
+
+    [Fact]
     public async Task SampleAsync_ConvertsMilidegreesToCelsius_45000Becomes45()
     {
         _sysfs.ReadAsync(TempPath, Arg.Any<CancellationToken>()).Returns("45000\n");

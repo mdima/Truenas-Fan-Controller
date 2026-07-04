@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Renci.SshNet;
 
 namespace NasFanController.Infrastructure;
@@ -5,7 +6,13 @@ namespace NasFanController.Infrastructure;
 /// <summary>
 /// Production adapter that wraps SSH.NET's SshClient.
 /// Created by SshConnectionManager for real connections.
+///
+/// Excluded from coverage: this is the thin, untestable pass-through to SSH.NET that
+/// requires a live SSH connection. The <see cref="ISshClientAdapter"/> abstraction exists
+/// precisely so the testable state machine (SshConnectionManager) can be exercised via a
+/// fake, leaving this humble-object boundary as the only untested surface.
 /// </summary>
+[ExcludeFromCodeCoverage]
 internal sealed class RenciSshClientAdapter : ISshClientAdapter
 {
     private readonly SshClient _client;

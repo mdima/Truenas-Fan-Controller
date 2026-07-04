@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Coverage collection settings for the "XPlat Code Coverage" collector.
+  Excludes composition-root / bootstrapping and the untestable SSH.NET boundary so the
+  coverage number reflects logic we can actually unit-test. The four resilience-critical
+  files (HardwareStartupValidator, SafetyLifecycleService, SshConnectionManager,
+  MonitoringService) are deliberately kept IN scope, never excluded.
+-->
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat Code Coverage">
+        <Configuration>
+          <Format>cobertura</Format>
+          <ExcludeByAttribute>Obsolete,GeneratedCodeAttribute,CompilerGeneratedAttribute,ExcludeFromCodeCoverageAttribute</ExcludeByAttribute>
+          <Exclude>[NasFanController]Program,[NasFanController]NasFanController.Pages.ErrorModel,[NasFanController]AspNetCoreGeneratedDocument.*,[NasFanController]NasFanController.Infrastructure.RenciSshClientAdapter</Exclude>
+          <SkipAutoProps>true</SkipAutoProps>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

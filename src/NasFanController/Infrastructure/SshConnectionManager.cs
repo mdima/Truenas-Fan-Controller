@@ -173,20 +173,6 @@ public sealed class SshConnectionManager : ISshConnectionManager
         }
     }
 
-    /// <summary>
-    /// Computes exponential backoff delay sequence for testing and internal use.
-    /// Starts at 2s, doubles each attempt, capped at 30s.
-    /// </summary>
-    public static IEnumerable<TimeSpan> ComputeBackoffDelays(int count)
-    {
-        var delay = 2;
-        for (int i = 0; i < count; i++)
-        {
-            yield return TimeSpan.FromSeconds(Math.Min(delay, 30));
-            delay *= 2;
-        }
-    }
-
     private void OnErrorOccurred(object? sender, Exception ex)
     {
         _logger.LogWarning(ex, "SSH connection error — scheduling reconnect");

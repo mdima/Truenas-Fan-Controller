@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Net.Sockets;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NasFanController.Infrastructure;
@@ -82,17 +84,113 @@ public class SshConnectionManagerTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => manager.RunCommandAsync("cat /bad"));
     }
 
-    [Fact]
-    public void ReconnectBackoff_ExponentialDelays_WithCap()
-    {
-        // Test the backoff calculation logic directly
-        var delays = SshConnectionManager.ComputeBackoffDelays(5).ToList();
+    // -----------------------------------------------------------------------
+    // v1.2 TEST-10/TEST-02/TEST-03/TEST-11 — retry loop behavior
+    // (restores the retry-loop + idempotency tests lost in the v1.1 worktree
+    //  divergence, and replaces the dead ComputeBackoffDelays test with a
+    //  behavioral RetryDelay assertion)
+    // -----------------------------------------------------------------------
 
-        Assert.Equal(TimeSpan.FromSeconds(2), delays[0]);
-        Assert.Equal(TimeSpan.FromSeconds(4), delays[1]);
-        Assert.Equal(TimeSpan.FromSeconds(8), delays[2]);
-        Assert.Equal(TimeSpan.FromSeconds(16), delays[3]);
-        Assert.Equal(TimeSpan.FromSeconds(30), delays[4]); // capped at 30s
+    [Fact] // TEST-02
+    public async Task BeginRetryLoop_RetriesOnTransientFailure_ThenReconnects()
+    {
+        var adapter = new FakeSshClientAdapter();
+        adapter.EnqueueConnectBehavior(() => throw new SocketException()); // attempt 1 fails
+        // attempt 2: no behavior queued -> succeeds
+        var manager = new SshConnectionManager(CreateOptions(), NullLogger<SshConnectionManager>.Instance, adapter)
+        {
+            RetryDelay = TimeSpan.FromMilliseconds(1)
+        };
+        bool reconnected = false;
+        manager.ConnectionStateChanged += (_, c) => { if (c) reconnected = true; };
+
+        await manager.BeginRetryLoopAsync(CancellationToken.None);
+
+        Assert.True(manager.IsConnected);
+        Assert.True(reconnected);
+    }
+
+    [Fact] // TEST-02
+    public async Task BeginRetryLoop_StopsImmediately_OnAuthFailure()
+    {
+        var adapter = new FakeSshClientAdapter();
+        adapter.EnqueueConnectBehavior(() => throw new SshAuthenticationException("bad credentials"));
+        var manager = new SshConnectionManager(CreateOptions(), NullLogger<SshConnectionManager>.Instance, adapter)
+        {
+            RetryDelay = TimeSpan.FromMilliseconds(1)
+        };
+        bool? lastState = null;
+        manager.ConnectionStateChanged += (_, c) => lastState = c;
+
+        await manager.BeginRetryLoopAsync(CancellationToken.None);
+
+        Assert.True(manager.IsAuthFailed);
+        Assert.False(manager.IsConnected);
+        Assert.False(lastState);
+    }
+
+    [Fact] // TEST-02
+    public async Task BeginRetryLoop_StopsOnCancellation()
+    {
+        var adapter = new FakeSshClientAdapter();
+        adapter.EnqueueConnectBehavior(() => throw new SocketException()); // fails, forcing the retry delay
+        var manager = new SshConnectionManager(CreateOptions(), NullLogger<SshConnectionManager>.Instance, adapter)
+        {
+            RetryDelay = TimeSpan.FromSeconds(30)
+        };
+        using var cts = new CancellationTokenSource();
+        cts.CancelAfter(TimeSpan.FromMilliseconds(50));
+
+        // Returns when the token cancels during the retry delay — must not hang.
+        await manager.BeginRetryLoopAsync(cts.Token);
+
+        Assert.False(manager.IsConnected);
+    }
+
+    [Fact] // TEST-11 — fixed RetryDelay between attempts (no exponential backoff)
+    public async Task BeginRetryLoop_WaitsRetryDelay_BetweenAttempts()
+    {
+        var adapter = new FakeSshClientAdapter();
+        adapter.EnqueueConnectBehavior(() => throw new SocketException()); // attempt 1 fails
+        var manager = new SshConnectionManager(CreateOptions(), NullLogger<SshConnectionManager>.Instance, adapter)
+        {
+            RetryDelay = TimeSpan.FromMilliseconds(200)
+        };
+        var sw = Stopwatch.StartNew();
+
+        await manager.BeginRetryLoopAsync(CancellationToken.None);
+        sw.Stop();
+
+        Assert.True(manager.IsConnected);
+        Assert.True(sw.ElapsedMilliseconds >= 150,
+            $"expected a ~200ms fixed wait before the retry, but reconnected in {sw.ElapsedMilliseconds}ms");
+    }
+
+    [Fact] // TEST-03 — Interlocked guard: concurrent calls don't spawn duplicate loops
+    public async Task BeginRetryLoop_ConcurrentCalls_OnlyOneLoopRuns()
+    {
+        using var gate = new ManualResetEventSlim(false);
+        int connectAttempts = 0;
+        var adapter = new FakeSshClientAdapter();
+        adapter.EnqueueConnectBehavior(() =>
+        {
+            Interlocked.Increment(ref connectAttempts);
+            gate.Wait(); // hold the first loop in-progress so the guard is contended
+        });
+        var manager = new SshConnectionManager(CreateOptions(), NullLogger<SshConnectionManager>.Instance, adapter)
+        {
+            RetryDelay = TimeSpan.FromMilliseconds(1)
+        };
+
+        var loop1 = manager.BeginRetryLoopAsync(CancellationToken.None); // enters loop, holds guard, blocks in Connect
+        var loop2 = manager.BeginRetryLoopAsync(CancellationToken.None); // guard held -> returns immediately
+        await loop2;
+
+        gate.Set();   // release the first loop's Connect -> it succeeds
+        await loop1;
+
+        Assert.Equal(1, connectAttempts); // the second call never started its own loop
+        Assert.True(manager.IsConnected);
     }
 
     [Fact]
@@ -167,6 +265,7 @@ internal class FakeSshClientAdapter : ISshClientAdapter
     private bool _keepAliveSetBeforeConnect;
     private Exception? _runCommandException;
     private readonly Dictionary<string, (int exitStatus, string result, string error)> _commandResults = new();
+    private readonly Queue<Action> _connectBehaviors = new();
 
     public bool KeepAliveSetBeforeConnect => _keepAliveSetBeforeConnect;
     public bool IsConnected => _isConnected;
@@ -184,8 +283,18 @@ internal class FakeSshClientAdapter : ISshClientAdapter
 
     public void Connect()
     {
+        // Consume the next queued behavior (if any): a throwing action simulates a failed
+        // connect attempt; a no-op simulates a successful one. Drives the retry loop.
+        if (_connectBehaviors.Count > 0)
+            _connectBehaviors.Dequeue().Invoke();
         _isConnected = true;
     }
+
+    /// <summary>
+    /// Queues per-attempt Connect() behaviors so tests can drive BeginRetryLoopAsync
+    /// through multiple failures and a final success. Closes v1.1 gap TEST-02/TEST-03.
+    /// </summary>
+    public void EnqueueConnectBehavior(Action behavior) => _connectBehaviors.Enqueue(behavior);
 
     public void Disconnect()
     {

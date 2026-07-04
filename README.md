@@ -267,6 +267,13 @@ Run the unit test suite:
 dotnet test
 ```
 
+Check coverage against the ≥85% line-coverage gate (collects coverage via
+`coverlet.runsettings` and fails if below threshold):
+
+```bash
+pwsh scripts/coverage.ps1
+```
+
 To build the Docker image locally:
 
 ```bash
