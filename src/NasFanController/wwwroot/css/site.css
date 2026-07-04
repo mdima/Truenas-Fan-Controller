@@ -76,6 +76,13 @@ html, body {
     color: var(--text-primary);
 }
 
+.app-version {
+    font-weight: 400;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    margin-left: 0.25rem;
+}
+
 .host-info {
     display: flex;
     align-items: center;
