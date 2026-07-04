@@ -7,10 +7,10 @@ last_updated: "2026-07-04T07:00:00.000Z"
 last_activity: 2026-07-04
 progress:
   total_phases: 3
-  completed_phases: 1
-  total_plans: 1
-  completed_plans: 1
-  percent: 33
+  completed_phases: 2
+  total_plans: 2
+  completed_plans: 2
+  percent: 67
 ---
 
 # Project State
@@ -20,16 +20,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-04)
 
 **Core value:** Fan speed can be reliably read and manually controlled from a web browser
-**Current focus:** v1.2 Phase 10 — Non-Fatal Probe Failures & Power-Cycle Survival
+**Current focus:** v1.2 Phase 11 — Test Coverage to ≥85%
 
 ## Current Position
 
-Phase: 10 of 11 (Non-Fatal Probe Failures & Power-Cycle Survival)
+Phase: 11 of 11 (Test Coverage to ≥85%)
 Plan: — (executing inline)
-Status: Phase 9 complete; starting Phase 10
-Last activity: 2026-07-04 — Phase 9 (Startup-Ordering Fix) complete, 157 tests passing
+Status: Phases 9 & 10 complete; starting Phase 11
+Last activity: 2026-07-04 — Phase 10 (Power-Cycle Survival) complete, 169 tests passing
 
-Progress: [███░░░░░░░] 33%
+Progress: [███████░░░] 67%
 
 ## Performance Metrics
 
