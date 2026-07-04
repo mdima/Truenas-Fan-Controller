@@ -4,6 +4,7 @@
 
 - ✅ **v1.0 MVP** — Phases 1-4 (shipped 2026-03-07) — [Archive](milestones/v1.0-ROADMAP.md)
 - ✅ **v1.1 Resilience & Test Coverage** — Phases 5-8 (shipped 2026-04-13) — [Archive](milestones/v1.1-ROADMAP.md)
+- ✅ **v1.2 Startup Reliability & Coverage** — Phases 9-11 (shipped 2026-07-04) — [Archive](milestones/v1.2-ROADMAP.md)
 
 ## Phases
 
@@ -28,6 +29,17 @@
 
 </details>
 
+<details>
+<summary>✅ v1.2 Startup Reliability & Coverage (Phases 9-11) — SHIPPED 2026-07-04</summary>
+
+- [x] Phase 9: Startup-Ordering Fix (1/1 plans) — completed 2026-07-04
+- [x] Phase 10: Non-Fatal Probe Failures & Power-Cycle Survival (1/1 plans) — completed 2026-07-04
+- [x] Phase 11: Test Coverage to ≥85% (1/1 plans) — completed 2026-07-04 (92.1%)
+
+Full details: [Archive](milestones/v1.2-ROADMAP.md)
+
+</details>
+
 ## Progress
 
 | Phase | Milestone | Plans Complete | Status | Completed |
@@ -41,3 +53,6 @@
 | 6. Service Resilience | v1.1 | 1/1 | Complete | 2026-04-12 |
 | 7. Dashboard Reconnect UI | v1.1 | 2/2 | Complete | 2026-04-12 |
 | 8. Test Coverage | v1.1 | 2/2 | Complete | 2026-04-12 |
+| 9. Startup-Ordering Fix | v1.2 | 1/1 | Complete | 2026-07-04 |
+| 10. Non-Fatal Probe Failures & Power-Cycle Survival | v1.2 | 1/1 | Complete | 2026-07-04 |
+| 11. Test Coverage to ≥85% | v1.2 | 1/1 | Complete | 2026-07-04 |

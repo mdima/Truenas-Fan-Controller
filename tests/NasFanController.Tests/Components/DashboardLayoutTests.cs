@@ -38,11 +38,16 @@ public class DashboardLayoutTests : BunitContext
     }
 
     [Fact]
-    public void MainLayout_RendersHeaderWithAppTitle()
+    public void MainLayout_RendersHeaderWithAppTitleAndVersion()
     {
         var cut = RenderLayout();
 
-        cut.Find(".app-title").MarkupMatches("<span class=\"app-title\">NAS Fan Controller</span>");
+        var title = cut.Find(".app-title");
+        Assert.Contains("NAS Fan Controller", title.TextContent);
+
+        // Version renders as smaller secondary text in brackets, e.g. "(v1.2)".
+        var version = cut.Find(".app-version");
+        Assert.Matches(@"^\(v\d+\.\d+\)$", version.TextContent.Trim());
     }
 
     [Fact]

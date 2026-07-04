@@ -1,174 +1,173 @@
-# Stack Research
+# Stack Research — v1.2 Startup Reliability & Test Coverage
 
-**Domain:** Lightweight NAS hardware monitoring and fan control web dashboard
-**Researched:** 2026-03-03
-**Confidence:** HIGH — all versions verified against PyPI and official sources
+**Domain:** .NET 10 / Blazor Server test-coverage tooling + SSH/sysfs error classification
+**Researched:** 2026-07-04
+**Confidence:** MEDIUM (Context7 unavailable this session; all findings from WebSearch, cross-checked against direct NuGet.org package pages via WebFetch — see Sources)
 
-## Recommended Stack
+> Note: this file supersedes the previous version of `STACK.md` (dated 2026-03-03), which researched a Python/FastAPI concept that was never shipped. The actual, validated production stack is .NET 10 + Blazor Server + SSH.NET + SignalR + xUnit/bUnit/NSubstitute/coverlet (see `.planning/PROJECT.md`). This research covers only the additions needed for the v1.2 milestone (startup reliability + coverage) and does not revisit that validated core stack.
 
-### Core Technologies
+## Summary
+
+Both thrusts of v1.2 can be satisfied with **one package swap, one new dev-only local tool, and zero new production dependencies**:
+
+1. **Coverage gate:** `coverlet.collector` (the package currently referenced) cannot enforce a threshold — that is a documented VSTest-integration limitation, not a bug. Swap it for `coverlet.msbuild` (same project, same total package count, same underlying coverlet engine) which supports `/p:Threshold` / `/p:ThresholdType` natively via `dotnet test`. Do **not** reference both packages in the same test project (coverlet's own guidance).
+2. **Human-readable report:** add `dotnet-reportgenerator-globaltool` as a **local dotnet tool** (`.config/dotnet-tools.json`), not a `PackageReference` — it never ships with the app, only used by developers to turn the cobertura XML into HTML.
+3. **Test libraries:** no new NuGet package is justified. The project already has NSubstitute + a hand-rolled `ISshClientAdapter` fake; the retry-loop timing problem is already solved via the existing internal `RetryDelay` setter. Extend the fake, don't add a library.
+4. **Sysfs error classification (EBUSY/EACCES/ENOENT):** SSH.NET exposes only `ExitStatus` + `Error` (raw stderr) — there is no errno-aware .NET SSH library. Classification is a ~20-line internal string-matcher against standard POSIX `strerror` text, not a package.
+
+No changes are proposed to .NET 10, Blazor Server, SSH.NET, SignalR, xUnit, or bUnit.
+
+## Recommended Tooling
 
 | Technology | Version | Purpose | Why Recommended |
 |------------|---------|---------|-----------------|
-| Python | 3.12.x | Runtime | Slim Docker image widely available; 3.12 is the stable LTS-equivalent with full security patches as of early 2026. 3.13 exists but 3.12-slim images are more battle-tested in container deployments. |
-| FastAPI | 0.135.1 | HTTP API framework | Industry standard for lightweight async Python APIs. Native SSE support added in 0.135.0 (released Feb 2026). Automatic OpenAPI docs included at zero cost. Pydantic v2 validation built in. Far less ceremony than Flask for JSON APIs. |
-| Uvicorn | 0.41.0 | ASGI server | The only production-grade ASGI server for FastAPI. Single-process mode is correct for single-container homelab deployment — no Gunicorn needed here. Uvicorn 0.41.0 released Feb 16, 2026. |
-| psutil | 7.2.2 | Hardware sensor reads | The standard library for CPU/memory/temperature/fan queries from Python. `sensors_temperatures()` and `sensors_fans()` abstract over sysfs cleanly. 30M+ weekly downloads. Verified stable, no known CVEs. |
-| python-dotenv | 1.2.2 | Environment variable loading | Reads `.env` file for configurable hwmon paths. 12-factor compliant. Simple, zero magic. Latest release Mar 1, 2026. |
-| pydantic | 2.12.5 | Request/response validation | FastAPI requires Pydantic >=2.7.0 (v1 dropped in FastAPI 0.126.0). PWM range clamping and input validation are free with Pydantic models. |
-| pydantic-settings | 2.13.1 | Settings management | Reads env vars and `.env` file into a typed `Settings` model. Better than bare `os.environ` for configurable hwmon paths. Latest release Feb 19, 2026. |
+| `coverlet.msbuild` | 10.0.1 (2026-05-18) | Coverage collection **with** native threshold gate | `coverlet.collector`'s own docs state VSTest integration "doesn't support... threshold validation" — only the MSBuild flavor does (`/p:Threshold`, `/p:ThresholdType`). Same coverlet engine, same maintainers; this is a flavor swap, not a new dependency family. |
+| `dotnet-reportgenerator-globaltool` | 5.5.10 (2026-05-10), installed as **local tool** | Converts cobertura XML into HTML / Markdown / TextSummary for humans | Confirmed net10.0-compatible on nuget.org. Local-tool manifest (`dotnet tool install` + committed `.config/dotnet-tools.json`) pins the version in source control without adding a `PackageReference` — it never touches the shipped app or test assembly. |
 
-### Supporting Libraries
+### Explicitly not changed
 
-| Library | Version | Purpose | When to Use |
-|---------|---------|---------|-------------|
-| python-multipart | >=0.0.18 | Form parsing for FastAPI | Required if any form submission is used. Include defensively since FastAPI[standard] pulls it in anyway. |
-| httptools | >=0.6.4 | Fast HTTP parsing for Uvicorn | Included via `uvicorn[standard]`. Gives 10-20% request throughput gain. Irrelevant at 2-3 second polling intervals but zero cost to include. |
-| uvloop | >=0.21.0 | Fast event loop for Uvicorn | Included via `uvicorn[standard]`. Only applies on Linux — exactly the deployment target. No Windows build needed, this is Docker-on-Linux. |
+| Existing package | Version | Status |
+|---|---|---|
+| xunit | 2.9.3 | Keep — classic VSTest runner, fully compatible with coverlet.msbuild |
+| xunit.runner.visualstudio | 3.1.5 | Keep |
+| bunit | 2.7.2 | Keep |
+| NSubstitute | 5.3.0 | Keep |
+| Microsoft.NET.Test.Sdk | 18.4.0 | Keep |
+| SSH.NET | 2025.0.0 | Keep |
 
-### Frontend Technologies
+## Coverage Gate Setup
 
-| Technology | Version/Standard | Purpose | Why Recommended |
-|------------|-----------------|---------|-----------------|
-| HTML5 / CSS3 / Vanilla JS | Browser-native | Single-page dashboard | No build step, no npm, no node_modules — the container stays small and the Dockerfile stays simple. `fetch()` + `setInterval()` is the correct polling primitive for 2-3 second refresh cycles. Adding React/Vue would add complexity and build infrastructure with zero benefit for a single-page read-mostly dashboard. |
-| CSS Custom Properties | Browser-native | Dark theme variables | Avoids Tailwind/Bootstrap. A dozen CSS variables for colors and spacing is all that's needed. Mobile-friendly with Flexbox. |
-| ES Modules | Browser-native | JS code organization | `<script type="module">` in modern browsers. Allows splitting fetch logic, DOM updates, and slider debounce into separate logical blocks without a bundler. |
+### 1. Swap the coverage package in the test project
 
-### Development Tools
+In `tests/NasFanController.Tests/NasFanController.Tests.csproj`, replace:
 
-| Tool | Purpose | Notes |
-|------|---------|-------|
-| Docker | Container packaging | `python:3.12-slim` base image. Privileged mode required for sysfs PWM writes. Port 8080 exposed. |
-| docker-compose | Local development and deployment | Simplest way to manage env vars, port bindings, and privileged flag. Single `compose.yaml` file. |
-| `.env` file | hwmon path configuration | Variables: `FAN_PWM_PATH`, `FAN_RPM_PATH`, `CPU_TEMP_PATH`, `MIN_PWM`, `MAX_PWM`. Loaded by python-dotenv at startup. |
+```xml
+<PackageReference Include="coverlet.collector" Version="8.0.1">
+  ...
+</PackageReference>
+```
 
-## Installation
+with:
+
+```xml
+<PackageReference Include="coverlet.msbuild" Version="10.0.1">
+  <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+  <PrivateAssets>all</PrivateAssets>
+</PackageReference>
+```
+
+Add default coverage settings to the same csproj so a bare `dotnet test` already applies exclusions and format, and the threshold can be overridden per invocation:
+
+```xml
+<PropertyGroup>
+  <CollectCoverage>true</CollectCoverage>
+  <CoverletOutputFormat>cobertura</CoverletOutputFormat>
+  <CoverletOutput>./TestResults/coverage/</CoverletOutput>
+  <ExcludeByFile>**/Program.cs</ExcludeByFile>
+  <ExcludeByAttribute>Obsolete,GeneratedCodeAttribute,CompilerGeneratedAttribute</ExcludeByAttribute>
+  <Threshold>85</Threshold>
+  <ThresholdType>line,branch</ThresholdType>
+  <ThresholdStat>total</ThresholdStat>
+</PropertyGroup>
+```
+
+### 2. Run the gate
 
 ```bash
-# requirements.txt — pin exact versions for reproducible container builds
-fastapi==0.135.1
-uvicorn[standard]==0.41.0
-psutil==7.2.2
-python-dotenv==1.2.2
-pydantic==2.12.5
-pydantic-settings==2.13.1
+dotnet test tests/NasFanController.Tests/NasFanController.Tests.csproj
 ```
 
-```dockerfile
-# Dockerfile
-FROM python:3.12-slim
+This single command now fails (non-zero exit) if total line **or** branch coverage drops below 85%, and writes `TestResults/coverage/coverage.cobertura.xml`. No CI pipeline exists in this repo (no `.github/workflows`), so this command *is* the gate — run it locally before merging/tagging a release, or wire it into a pre-push hook later if desired.
 
-WORKDIR /app
+To override the threshold ad hoc (e.g. checking current numbers without failing the build):
 
-# Layer caching: copy requirements first, install, then copy code
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-COPY . .
-
-# Run as non-root where possible
-# NOTE: privileged mode is set at docker run / compose level, not here
-EXPOSE 8080
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]
+```bash
+dotnet test /p:Threshold=0
 ```
 
-```yaml
-# compose.yaml
-services:
-  fan-controller:
-    build: .
-    ports:
-      - "8080:8080"
-    env_file: .env
-    privileged: true          # Required for sysfs PWM writes
-    restart: unless-stopped
+### 3. Human-readable report
+
+One-time setup:
+
+```bash
+dotnet new tool-manifest            # if .config/dotnet-tools.json doesn't exist yet
+dotnet tool install dotnet-reportgenerator-globaltool --version 5.5.10
 ```
 
-## Alternatives Considered
+After each `dotnet test` run:
 
-| Recommended | Alternative | When to Use Alternative |
-|-------------|-------------|-------------------------|
-| FastAPI | Flask | If the team has deep Flask experience and prefers synchronous code. Flask 3.x now supports async but lacks automatic validation and OpenAPI. No benefit over FastAPI for this use case. |
-| FastAPI | Starlette (raw) | If FastAPI's automatic validation overhead mattered — it doesn't at homelab scale. FastAPI is just Starlette + Pydantic, so there is no reason to drop to raw Starlette. |
-| Uvicorn (single process) | Gunicorn + UvicornWorker | If multi-core CPU throughput were needed. A homelab fan controller serving 1-2 browsers does not need multiple workers. Single process is simpler and easier to reason about. |
-| python:3.12-slim | python:3.12-alpine | Alpine uses musl libc. psutil builds from source on Alpine (no pre-built wheel), adding build time and potential compatibility issues with kernel sensor interfaces. Slim Debian is the correct choice. |
-| python:3.12-slim | python:3.13-slim-trixie | 3.13 is available but 3.12 has more community-tested slim images as of early 2026. Upgrade when 3.12 reaches end-of-life (Oct 2028). |
-| Vanilla HTML/CSS/JS | React / Vue / Svelte | Appropriate if the UI had multiple complex interactive views, client-side routing, or shared state. A single-page fan speed slider with 3 stat displays does not justify a frontend framework and build pipeline. |
-| Vanilla HTML/CSS/JS | HTMX | Reasonable alternative if server-side HTML rendering is preferred. HTMX adds ~14KB and enables polling with `hx-trigger="every 2s"`. Perfectly valid, but the stated constraint is plain HTML/CSS/JS. |
-| pydantic-settings | bare os.environ | pydantic-settings gives typed, validated config with default values in one class. Bare `os.environ.get()` calls scattered through the code are harder to audit and test. |
-| psutil | direct sysfs reads | Direct `/sys/class/hwmon/*/temp*_input` reads work. psutil is preferred for temperature and fan RPM reads because it handles path discovery and unit conversion. Direct sysfs writes are still required for PWM control since psutil has no write API. |
+```bash
+dotnet tool run reportgenerator \
+  -reports:tests/NasFanController.Tests/TestResults/coverage/coverage.cobertura.xml \
+  -targetdir:TestResults/coverage-report \
+  -reporttypes:Html;TextSummary
+```
 
-## What NOT to Use
+Open `TestResults/coverage-report/index.html` for the browsable report, or read `Summary.txt` for a quick line/branch % check.
+
+### Excluding Program.cs and generated code from the denominator
+
+- `ExcludeByFile="**/Program.cs"` removes the top-level-statement bootstrap file by path glob. `[ExcludeFromCodeCoverage]` cannot be applied to the compiler-synthesized top-level `Program` class directly, so file-based exclusion is the correct mechanism (confirmed pattern across coverlet issue tracker and MSBuildIntegration docs).
+- `ExcludeByAttribute="Obsolete,GeneratedCodeAttribute,CompilerGeneratedAttribute"` additionally drops Razor `.g.cs`/designer code and anything marked `[GeneratedCode]`, keeping the 85% denominator fair (hand-written service/component code only).
+- Do **not** exclude entire folders like `Components/` — Blazor component code-behind is hand-written business logic in this app and should count toward coverage; only exclude genuinely generated/bootstrap files.
+
+## Integration Notes
+
+- **Why not keep coverlet.collector and add coverlet.msbuild side by side:** coverlet's own guidance is explicit — don't reference both in the same test project; pick one. Since a threshold gate is now a hard requirement (`>=85%`) and only the MSBuild flavor supports it, `coverlet.msbuild` is the correct single choice.
+- **IDE impact:** this repo's `TestResults/.../fine-code-coverage/` build output shows the developer already uses the "Fine Code Coverage" Visual Studio extension. FCC bundles its own coverlet console runner and does not depend on which coverlet `PackageReference` is in the csproj, so this swap does not change the Visual Studio inner-loop experience.
+- **No xUnit v3 migration:** xUnit v3 (Microsoft Testing Platform-native) is not backward-compatible with classic xUnit 2.x, and `coverlet.collector`/`coverlet.msbuild` (both VSTest/MSBuild-based) do not work under the Microsoft Testing Platform runner xUnit v3 uses — that would require `Microsoft.Testing.Extensions.CodeCoverage` or `coverlet.MTP` instead. This project stays on classic xunit 2.9.3, so the coverage tooling above is fully compatible; do not combine an xUnit v3 upgrade with this milestone's coverage work.
+- **Test libraries for time/async control:** `Microsoft.Extensions.TimeProvider.Testing` (`FakeTimeProvider`, latest 10.7.0) exists and gives deterministic `Advance()`/`SetUtcNow()` control, but it only pays off if production code is refactored to accept `TimeProvider`. `SshConnectionManager.RetryDelay` is already an internal settable property overridden in tests to avoid real 60-second waits — the problem this package solves is already solved. Do not add it for this milestone; revisit only if a future phase needs to unit-test wall-clock-sensitive interleaving that the current override can't express.
+- **Fake SSH command sequencing:** no new library needed. The codebase already has a hand-rolled `ISshClientAdapter` fake (referenced in `.planning/PROJECT.md`/`MILESTONES.md` v1.1 known gaps as needing an `EnqueueConnectBehavior` addition). Extend it with a small queue of canned `(exitStatus, stdout, stderr)` tuples keyed by command pattern, so tests can simulate a `pwm1_enable` write returning exit 1 + `"sh: echo: write error: Device or resource busy"` without touching real hardware or SSH. This is ordinary test-double code, not a package.
+
+## Sysfs Error Classification (EBUSY / EACCES / ENOENT)
+
+**Finding:** SSH.NET's `SshCommand` (surfaced through `RunCommand`, which `SshConnectionManager.RunCommandAsync` already destructures into `(exitStatus, result, error)`) exposes only `ExitStatus` (int), `Result` (stdout), and `Error` (stderr) — there is no structured errno property, and no SSH.NET or third-party NuGet package parses POSIX errno out of shell output. Today `RunCommandAsync` discards this distinction entirely, wrapping any non-zero exit in a generic `InvalidOperationException` with the raw command + stderr text.
+
+**Recommended zero-dependency approach:**
+
+1. Add an internal enum, e.g. `SysfsErrorKind { Unknown, Busy, PermissionDenied, NotFound }`.
+2. Add a small static classifier that pattern-matches the stderr text SSH.NET already returns:
+
+   | stderr substring (case-insensitive) | errno | Kind |
+   |---|---|---|
+   | `device or resource busy` | EBUSY | `Busy` |
+   | `permission denied` | EACCES | `PermissionDenied` |
+   | `no such file or directory` | ENOENT | `NotFound` |
+
+   These are standard glibc `strerror()` strings emitted by `sh`/`bash` when a redirect (`echo 1 > /sys/.../pwm1_enable`) fails — OS-level behavior, not SSH.NET-specific, so this table is stable across TrueNAS SCALE releases.
+3. Replace (or wrap) the generic `InvalidOperationException` thrown in `RunCommandAsync` with a typed exception, e.g. `SysfsWriteException(SysfsErrorKind Kind, string Command, string RawError)`, so the startup validator and dashboard can branch on `Kind` to produce the actionable EBUSY/"fan is in automatic mode" message the milestone requires, instead of string-matching in multiple call sites.
+4. This is pure C# added to `Infrastructure/`/`Hardware/` — no NuGet package, and it is trivially unit-testable (feed canned stderr strings through the classifier) which also contributes directly toward the coverage target.
+
+## What NOT to Add
 
 | Avoid | Why | Use Instead |
-|-------|-----|-------------|
-| Alpine base image | musl libc breaks psutil wheel resolution. Falls back to building from source — slower builds, potential sensor interface quirks | `python:3.12-slim` (Debian-based) |
-| Pydantic v1 | Dropped in FastAPI 0.126.0+. No longer supported by Pydantic team for Python 3.14+. Dead end. | Pydantic v2 (included with FastAPI 0.135.1) |
-| Gunicorn | Unnecessary complexity for a single-container homelab deployment. Gunicorn managed Uvicorn workers before Uvicorn gained its own worker management — that era is over. | `uvicorn` directly |
-| WebSockets | Bidirectional protocol overkill for server-to-client dashboard updates. Higher complexity, no benefit over polling at 2-3 second intervals. | REST polling with `fetch` + `setInterval`, or FastAPI native SSE if push is preferred |
-| SQLite / any database | The project explicitly out-of-scopes historical data storage. A database adds operational overhead (migrations, backups, Docker volume) for zero user value in v1. | In-memory state only |
-| Redis | No inter-process communication needed. Single Uvicorn process, no background worker bus. | In-process Python dict / deque for any ephemeral state |
-| lm-sensors (CLI tool) | Requires installing `lm-sensors` package in the container and parsing CLI output. psutil wraps the same sysfs data without the extra package. | psutil for reads; direct sysfs writes for PWM |
-| nginx reverse proxy | Adds container complexity. For a homelab dashboard on a trusted network, Uvicorn serves HTTP directly on port 8080 without a reverse proxy. | Uvicorn directly |
-| `fastapi[standard]` meta-package | Pulls in `fastapi-cli`, `email-validator`, `jinja2`, `python-multipart` — most of which are unused here. Pin individual packages for a leaner container. | Pin `fastapi`, `uvicorn[standard]`, and only what is needed |
-
-## Stack Patterns by Variant
-
-**If the project later adds automatic fan curves (PID controller):**
-- Add `asyncio.create_task()` background loop in FastAPI lifespan
-- No additional libraries needed — Python's async machinery handles this
-
-**If the project later needs historical data (not in scope for v1):**
-- Add `SQLite` via `aiosqlite` + `databases` for async access
-- Or `InfluxDB` + `Grafana` for time-series dashboarding
-- Do not retrofit into v1; design as a separate service
-
-**If multi-NAS support is ever added:**
-- Promote hwmon paths from env vars to a YAML/TOML config file
-- Consider `tomllib` (stdlib in Python 3.11+, no extra dependency)
-
-**If the frontend ever needs more than one page:**
-- Add HTMX for server-side rendering approach (minimal JS)
-- Or Alpine.js (~15KB) for reactive state without a build step
-- Full React/Vue only if 5+ pages with complex shared state
+|-------|-----|--------------|
+| Referencing `coverlet.collector` **and** `coverlet.msbuild` together | Coverlet's own docs say not to combine them in one test project — same purpose, can conflict/duplicate instrumentation | Pick `coverlet.msbuild` only (see above) |
+| Migrating to `xunit.v3` / Microsoft Testing Platform as part of this milestone | Breaks compatibility with both coverlet.collector and coverlet.msbuild; would force an unplanned second migration (to `coverlet.MTP` or `Microsoft.Testing.Extensions.CodeCoverage`) with no benefit to the two v1.2 goals | Stay on xunit 2.9.3 + VSTest runner |
+| `Microsoft.Extensions.TimeProvider.Testing` | Solves a problem (deterministic delay testing) the codebase doesn't currently have, since `RetryDelay` is already test-overridable | Keep the existing internal settable `RetryDelay` pattern |
+| A dedicated errno/POSIX-parsing NuGet package (e.g. wrapping `Mono.Unix` or similar) for sysfs error classification | Heavyweight for parsing 3 known stderr substrings; the commands run over SSH on a remote host, not locally, so native errno interop libraries don't even apply | Internal string-matching classifier (above) |
+| A global machine install of `dotnet-reportgenerator-globaltool` | Not reproducible across machines/CI, version drifts silently | Local tool via `dotnet new tool-manifest` + committed `.config/dotnet-tools.json` |
+| Excluding entire folders (e.g. all of `Components/`) to hit 85% faster | Defeats the purpose of the coverage requirement — hand-written business logic would be undercounted for reasons unrelated to "generated code" | Exclude only `Program.cs` and attribute-marked/generated code |
 
 ## Version Compatibility
 
-| Package | Compatible With | Notes |
-|---------|-----------------|-------|
-| fastapi==0.135.1 | pydantic>=2.7.0 | Pydantic v1 fully dropped. Do not mix. |
-| fastapi==0.135.1 | starlette>=0.46.0 | Pulled automatically as dependency. Required for SSE and exception unwrapping. |
-| uvicorn==0.41.0 | Python>=3.10 | Tested on Python 3.12 — the recommended runtime. |
-| psutil==7.2.2 | Python>=3.6, CPython + PyPy | No known issues with Python 3.12 slim container. |
-| python:3.12-slim | TrueNAS SCALE (Linux/Docker) | Debian glibc is compatible with TrueNAS SCALE's Linux kernel sysfs interface. |
-
-## hwmon Path Strategy
-
-This is the single most hardware-specific concern. hwmon indices (`hwmon0`, `hwmon1`, etc.) are assigned at kernel module load order and can shift between reboots or kernel updates.
-
-**Correct approach:**
-1. Ship a `detect_paths.py` utility script that scans `/sys/class/hwmon/*/name` and prints candidate paths
-2. Operator runs the script once, copies results into `.env`
-3. Container reads `.env` via pydantic-settings at startup
-4. Log the resolved paths on startup so the operator can verify
-
-**Do not** hardcode hwmon paths. **Do not** auto-detect at runtime without user confirmation — a wrong PWM path written at 255 on the wrong device is dangerous.
+| Package | Version | Compatible With | Notes |
+|---|---|---|---|
+| coverlet.msbuild | 10.0.1 | net10.0, Microsoft.NET.Test.Sdk 18.4.0, xunit 2.9.3 | No dependencies of its own per nuget.org; drop-in replacement for coverlet.collector 8.0.1 in the same csproj slot |
+| dotnet-reportgenerator-globaltool | 5.5.10 | net10.0 (confirmed on nuget.org) | Installed as local tool, not a csproj package reference |
 
 ## Sources
 
-- [PyPI — fastapi 0.135.1](https://pypi.org/project/fastapi/) — version and Python requirements verified
-- [PyPI — uvicorn 0.41.0](https://pypi.org/project/uvicorn/) — version verified
-- [PyPI — psutil 7.2.2](https://pypi.org/project/psutil/) — version verified
-- [PyPI — python-dotenv 1.2.2](https://pypi.org/project/python-dotenv/) — version verified
-- [PyPI — pydantic 2.12.5](https://pypi.org/project/pydantic/) — version verified
-- [PyPI — pydantic-settings 2.13.1](https://pypi.org/project/pydantic-settings/) — version verified
-- [FastAPI release notes — SSE native support in 0.135.0](https://fastapi.tiangolo.com/release-notes/) — HIGH confidence
-- [pythonspeed.com — Best Docker base image for Python (Feb 2026)](https://pythonspeed.com/articles/base-image-python-docker-images/) — MEDIUM confidence (independent expert analysis)
-- [FastAPI official docs — Server-Sent Events](https://fastapi.tiangolo.com/tutorial/server-sent-events/) — HIGH confidence
-- [Linux Kernel docs — pwm-fan driver](https://docs.kernel.org/hwmon/pwm-fan.html) — HIGH confidence
-- [ArchWiki — Fan speed control](https://wiki.archlinux.org/title/Fan_speed_control) — MEDIUM confidence (community-maintained, consistently accurate for hwmon)
-- [TrueNAS Docs — Custom App Screens](https://www.truenas.com/docs/scale/scaleuireference/apps/installcustomappscreens/) — HIGH confidence (privileged mode confirmed available in TrueNAS SCALE Docker)
+- WebSearch: coverlet.collector / coverlet.msbuild threshold and VSTest-integration limitations — cross-checked against coverlet-coverage/coverlet GitHub docs (`Documentation/MSBuildIntegration.md`, `Documentation/VSTestIntegration.md`) — MEDIUM confidence
+- WebFetch (nuget.org/packages/coverlet.msbuild, nuget.org/packages/coverlet.collector): version 10.0.1, released 2026-05-18 — MEDIUM confidence
+- WebFetch (nuget.org/packages/dotnet-reportgenerator-globaltool): version 5.5.10, released 2026-05-10, net10.0-compatible — MEDIUM confidence
+- WebSearch: ExcludeByFile/ExcludeByAttribute exclusion patterns for top-level-statement Program.cs — MEDIUM confidence
+- WebSearch: xUnit v3 / Microsoft Testing Platform incompatibility with coverlet.collector — MEDIUM confidence
+- WebSearch: Microsoft.Extensions.TimeProvider.Testing (FakeTimeProvider) — version 10.7.0 — MEDIUM confidence
+- WebSearch: SSH.NET `SshCommand` exposes `ExitStatus`/`Result`/`Error` only, no errno property — MEDIUM confidence (general POSIX `strerror` text mapping is standard systems knowledge, not SSH.NET-specific)
+- Direct read: `src/NasFanController/Infrastructure/SshConnectionManager.cs`, `src/NasFanController/NasFanController.csproj`, `tests/NasFanController.Tests/NasFanController.Tests.csproj`, `.planning/PROJECT.md`, `.planning/MILESTONES.md` — HIGH confidence (primary source, this repo)
+- Note: Context7 MCP was not available in this session; all package-version claims were independently verified against the vendor's own NuGet.org package page via WebFetch rather than relying on WebSearch snippets alone.
 
 ---
-*Stack research for: NAS Fan Controller Dashboard (FastAPI + Vanilla JS + Docker)*
-*Researched: 2026-03-03*
+*Stack research for: TrueNAS Fan Controller v1.2 — startup reliability + test coverage*
+*Researched: 2026-07-04*

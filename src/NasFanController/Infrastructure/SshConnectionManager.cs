@@ -49,6 +49,12 @@ public sealed class SshConnectionManager : ISshConnectionManager
     /// <summary>Retry delay between reconnect attempts. Production default: 60 seconds. Override in tests for fast iteration.</summary>
     internal TimeSpan RetryDelay { get; set; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>
+    /// Per-command timeout. A command that exceeds it is treated as a lost (half-open)
+    /// connection so callers don't block the shared command lock indefinitely.
+    /// </summary>
+    internal TimeSpan CommandTimeout { get; set; } = TimeSpan.FromSeconds(15);
+
     /// <inheritdoc/>
     public event EventHandler<bool>? ConnectionStateChanged;
 
@@ -77,6 +83,7 @@ public sealed class SshConnectionManager : ISshConnectionManager
 
         // IMPORTANT: set keep-alive BEFORE calling Connect()
         _client.SetKeepAliveInterval(TimeSpan.FromSeconds(30));
+        _client.SetCommandTimeout(CommandTimeout);
         _client.ErrorOccurred += OnErrorOccurred;
 
         await Task.Run(() => _client.Connect(), ct);
@@ -101,6 +108,15 @@ public sealed class SshConnectionManager : ISshConnectionManager
                     $"SSH command failed (exit {exitStatus}): {command}\n{error}");
 
             return result.Trim();
+        }
+        catch (SshOperationTimeoutException ex)
+        {
+            // Half-open connection: the command timed out. Mark the connection lost and
+            // kick off reconnect so we don't block every subsequent command on a dead
+            // socket. Surface as InvalidOperationException for uniform caller handling.
+            _logger.LogWarning(ex, "SSH command timed out after {Timeout:g} — treating connection as lost", CommandTimeout);
+            HandleConnectionLost();
+            throw new InvalidOperationException($"SSH command timed out after {CommandTimeout:g}: {command}", ex);
         }
         finally
         {
@@ -157,24 +173,20 @@ public sealed class SshConnectionManager : ISshConnectionManager
         }
     }
 
-    /// <summary>
-    /// Computes exponential backoff delay sequence for testing and internal use.
-    /// Starts at 2s, doubles each attempt, capped at 30s.
-    /// </summary>
-    public static IEnumerable<TimeSpan> ComputeBackoffDelays(int count)
-    {
-        var delay = 2;
-        for (int i = 0; i < count; i++)
-        {
-            yield return TimeSpan.FromSeconds(Math.Min(delay, 30));
-            delay *= 2;
-        }
-    }
-
     private void OnErrorOccurred(object? sender, Exception ex)
     {
-        _isConnected = false;
         _logger.LogWarning(ex, "SSH connection error — scheduling reconnect");
+        HandleConnectionLost();
+    }
+
+    /// <summary>
+    /// Marks the connection lost, notifies listeners, and starts the reconnect loop.
+    /// Shared by the transport error handler and the command-timeout path so both
+    /// half-open detection routes recover identically.
+    /// </summary>
+    private void HandleConnectionLost()
+    {
+        _isConnected = false;
         ConnectionStateChanged?.Invoke(this, false);
         _ = BeginRetryLoopAsync(CancellationToken.None);
     }

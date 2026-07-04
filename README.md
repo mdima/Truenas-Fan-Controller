@@ -228,6 +228,15 @@ The app is a Blazor Server application running in a Docker container on any mach
 
 ## Changelog
 
+### v1.2 — Startup Reliability & Coverage
+
+- **Fixed the startup crash-loop on power-on** — the app now switches the fan to manual mode (`pwm_enable=1`) *before* probing PWM write access, so it no longer crashes with a `device or resource busy` (EBUSY) error when the TrueNAS host boots with the fan under automatic control. This most often appeared after powering the QNAP off and on.
+- **Non-fatal hardware validation** — a failed hardware probe at startup is now reported in the dashboard instead of crashing the container into a Docker restart loop, with an actionable message when a PWM write is rejected because the fan is in automatic mode.
+- **Survives host power cycles** — when the TrueNAS host is powered off and back on, the app automatically reconnects, re-asserts manual fan mode, and re-validates hardware paths without needing a container restart. Half-open SSH connections are now detected via a per-command timeout.
+- **Sampling-degraded banner** — repeated hardware read failures while connected now surface a visible dashboard warning instead of failing silently.
+- **Version shown in the title** — the dashboard header and browser tab now display the running version, e.g. "NAS Fan Controller (v1.2)".
+- **Test coverage raised to 92%** — 183 unit and bUnit tests with an enforced ≥85% line-coverage gate (`scripts/coverage.ps1`). Restored the SSH retry-loop and reconnect-idempotency tests, removed dead backoff code, and migrated the test stack to xUnit v3.
+
 ### v1.1 — Resilience & Test Coverage
 
 - **SSH connection resilience** — the app now retries automatically when the TrueNAS host is unreachable at startup or disconnects mid-run, on a 60-120s cycle. Authentication failures (wrong credentials) are detected and stop retrying immediately with a clear error.
@@ -265,6 +274,13 @@ Run the unit test suite:
 
 ```bash
 dotnet test
+```
+
+Check coverage against the ≥85% line-coverage gate (collects coverage via
+`coverlet.runsettings` and fails if below threshold):
+
+```bash
+pwsh scripts/coverage.ps1
 ```
 
 To build the Docker image locally:

@@ -15,10 +15,20 @@ namespace NasFanController.Hardware;
 ///
 /// Validation order:
 ///   1. SSH connectivity — actionable error messages for auth failed, connection refused
-///   2. Remote sysfs path probing — TempInputPath, FanInputPath, PwmPath (required); PwmEnablePath (optional)
+///   2. TempInputPath + FanInputPath readability
+///   3. Manual mode — set pwm_enable=1 BEFORE the PWM probe. hwmon rejects writes to
+///      pwmN with EBUSY while the fan is under automatic control, and
+///      SafetyLifecycleService's ApplicationStarted hook runs too late (after every
+///      hosted service's StartAsync, i.e. after this probe).
+///   4. PwmPath read + write-access probe
 ///
-/// pwm1_enable is treated as optional: if configured but absent, a warning is logged
-/// and the application continues normally (PWM writes still work without mode control).
+/// No probe failure is fatal: every failure is recorded to StartupStatus and shown in
+/// the dashboard while the host keeps running. A hosted-service StartAsync that lets an
+/// exception escape would fail host startup and send Docker into a restart loop, so the
+/// probing is wrapped in a catch-all backstop.
+///
+/// pwm_enable is optional: if not configured/absent a warning is logged and the app
+/// continues (mode switching unavailable; PWM writes still work if already in manual mode).
 /// </summary>
 public class HardwareStartupValidator : IHostedService
 {
@@ -50,6 +60,12 @@ public class HardwareStartupValidator : IHostedService
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        // Subscribe once, permanently: every reconnect must re-assert manual mode and
+        // re-validate hardware. A QNAP power cycle drops SSH mid-run and the fan returns
+        // in automatic mode (often with renumbered hwmon paths); without this the app
+        // would keep running but silently lose manual fan control until a restart.
+        _ssh.ConnectionStateChanged += OnSshConnectionStateChanged;
+
         // --- Step 1: Check SSH connectivity FIRST ---
         try
         {
@@ -68,7 +84,6 @@ public class HardwareStartupValidator : IHostedService
             _logger.LogError(sex, "SSH SocketException — starting retry loop");
             _startupStatus.SetError("SSH Connection Failed", msg);
 
-            _ssh.ConnectionStateChanged += OnSshConnectionStateChanged;
             _ = _ssh.BeginRetryLoopAsync(_lifetime.ApplicationStopping);
             return;
         }
@@ -80,36 +95,53 @@ public class HardwareStartupValidator : IHostedService
             _logger.LogError(ex, "SSH connection error — starting retry loop");
             _startupStatus.SetError("SSH Connection Error", msg);
 
-            _ssh.ConnectionStateChanged += OnSshConnectionStateChanged;
             _ = _ssh.BeginRetryLoopAsync(_lifetime.ApplicationStopping);
             return;
         }
 
-        // --- Step 2: Probe remote sysfs paths ---
+        // --- Step 2: Ensure manual mode + probe hardware (also re-run on every reconnect) ---
+        await EnsureHardwareReadyAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Ensures the fan is in manual mode and all configured sysfs paths are valid, then
+    /// records the outcome to <see cref="StartupStatus"/>. Runs at cold start and again on
+    /// every SSH reconnect (a host power cycle drops SSH mid-run and the fan returns in
+    /// automatic mode, often with renumbered hwmon paths). Never throws — an
+    /// IHostedService.StartAsync that lets an exception escape would fail host startup and
+    /// send Docker into a restart loop.
+    /// </summary>
+    internal async Task EnsureHardwareReadyAsync(CancellationToken ct)
+    {
         var errors = new List<string>();
 
-        await ProbeReadablePath(
-            _options.TempInputPath,
-            $"TEMP: path '{_options.TempInputPath}' does not exist or is unreadable — check the Hardware__TempInputPath env var",
-            errors,
-            cancellationToken);
-
-        await ProbeReadablePath(
-            _options.FanInputPath,
-            $"FAN: path '{_options.FanInputPath}' does not exist or is unreadable — check the Hardware__FanInputPath env var",
-            errors,
-            cancellationToken);
-
-        await ProbePwmPath(_options.PwmPath, errors, cancellationToken);
-
-        if (!string.IsNullOrWhiteSpace(_options.PwmEnablePath))
+        try
         {
-            if (!_sysfs.Exists(_options.PwmEnablePath))
-            {
-                _logger.LogWarning(
-                    "pwm1_enable not found at {Path} — manual mode switching unavailable, PWM writes will still work",
-                    _options.PwmEnablePath);
-            }
+            await ProbeReadablePath(
+                _options.TempInputPath,
+                $"TEMP: path '{_options.TempInputPath}' does not exist or is unreadable — check the Hardware__TempInputPath env var",
+                errors,
+                ct);
+
+            await ProbeReadablePath(
+                _options.FanInputPath,
+                $"FAN: path '{_options.FanInputPath}' does not exist or is unreadable — check the Hardware__FanInputPath env var",
+                errors,
+                ct);
+
+            // Switch to manual mode BEFORE probing the PWM write path. hwmon drivers
+            // reject writes to pwmN with EBUSY while the channel is under automatic
+            // control, so the write-access probe below only succeeds once pwm_enable=1.
+            await EnsureManualMode(errors, ct);
+
+            await ProbePwmPath(_options.PwmPath, errors, ct);
+        }
+        catch (Exception ex)
+        {
+            // Backstop — the probe helpers catch their own faults, but this guarantees
+            // no exception ever escapes (StartAsync or the reconnect handler).
+            _logger.LogError(ex, "Unexpected error during hardware validation — reported, not fatal");
+            errors.Add($"Unexpected hardware validation error ({ex.GetType().Name}): {ex.Message}");
         }
 
         if (errors.Count > 0)
@@ -120,10 +152,13 @@ public class HardwareStartupValidator : IHostedService
             foreach (var error in errors)
                 _logger.LogError("  {Error}", error);
             _startupStatus.SetError("Hardware Validation Failed", detail);
-            return;
         }
-
-        _logger.LogInformation("Hardware validation passed — all configured paths verified");
+        else
+        {
+            // Clears any error from a prior failed attempt (e.g. before a reconnect).
+            _startupStatus.ClearError();
+            _logger.LogInformation("Hardware validation passed — all configured paths verified");
+        }
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
@@ -131,17 +166,59 @@ public class HardwareStartupValidator : IHostedService
 
     private void OnSshConnectionStateChanged(object? sender, bool connected)
     {
-        if (connected)
-        {
-            _startupStatus.ClearError();
-            _ssh.ConnectionStateChanged -= OnSshConnectionStateChanged;
-            _logger.LogInformation("SSH reconnected — startup error cleared");
-        }
+        // Disconnects are handled by the SSH retry loop + the dashboard reconnect banner.
+        if (!connected)
+            return;
+
+        // On every reconnect, re-assert manual mode and re-validate hardware. Fire-and-
+        // forget: EnsureHardwareReadyAsync never throws; it stops on app shutdown. The
+        // subscription is permanent (not removed after first use) so repeated power
+        // cycles keep recovering.
+        _logger.LogInformation("SSH reconnected — re-asserting manual mode and re-validating hardware");
+        _ = EnsureHardwareReadyAsync(_lifetime.ApplicationStopping);
     }
 
     // -------------------------------------------------------------------------
     // Private helpers
     // -------------------------------------------------------------------------
+
+    /// <summary>
+    /// Switches the fan to manual mode (pwm_enable=1) before the PWM write probe.
+    /// hwmon rejects writes to pwmN with EBUSY while the channel is under automatic
+    /// control, so this must run before <see cref="ProbePwmPath"/>. A missing/unset
+    /// pwm_enable path is a warning (writes still work if the fan is already manual);
+    /// a failed write is recorded as a validation error rather than thrown.
+    /// </summary>
+    private async Task EnsureManualMode(List<string> errors, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(_options.PwmEnablePath))
+        {
+            _logger.LogWarning(
+                "pwm_enable not configured (Hardware__PwmEnablePath) — cannot switch to manual mode before the PWM probe. "
+                + "If the fan is in automatic mode the write test may fail; run '--detect' to find the pwm*_enable path.");
+            return;
+        }
+
+        if (!_sysfs.Exists(_options.PwmEnablePath))
+        {
+            _logger.LogWarning(
+                "pwm_enable not found at {Path} — manual mode switching unavailable; PWM writes may be rejected if the fan is in automatic mode",
+                _options.PwmEnablePath);
+            return;
+        }
+
+        try
+        {
+            await _sysfs.WriteAsync(_options.PwmEnablePath, "1", ct);
+            _logger.LogInformation("Fan set to manual mode (pwm_enable=1) before PWM probe");
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or InvalidOperationException)
+        {
+            errors.Add(
+                $"Could not switch fan to manual mode via '{_options.PwmEnablePath}': {ex.Message}. "
+                + "The PWM write test will likely fail while the fan is in automatic mode.");
+        }
+    }
 
     /// <summary>
     /// Probes a sysfs path for existence and readability.
@@ -170,6 +247,12 @@ public class HardwareStartupValidator : IHostedService
         catch (IOException ex)
         {
             errors.Add($"IO error reading '{path}': {ex.Message}");
+        }
+        catch (InvalidOperationException ex)
+        {
+            // The SSH transport surfaces a non-zero command exit (or a disconnect) as
+            // InvalidOperationException — record it instead of letting it crash startup.
+            errors.Add($"Command failed reading '{path}': {ex.Message}");
         }
     }
 
@@ -202,6 +285,11 @@ public class HardwareStartupValidator : IHostedService
             errors.Add($"IO error reading PWM path '{path}': {ex.Message}");
             return;
         }
+        catch (InvalidOperationException ex)
+        {
+            errors.Add($"PWM read failed for '{path}': {ex.Message}");
+            return;
+        }
 
         // Write back the same value to verify write access without changing state.
         try
@@ -216,6 +304,22 @@ public class HardwareStartupValidator : IHostedService
         catch (IOException ex)
         {
             errors.Add($"IO error writing PWM path '{path}': {ex.Message}");
+        }
+        catch (InvalidOperationException ex)
+        {
+            // EBUSY here means the fan is still under automatic control and the driver
+            // refuses manual pwm writes. This is the headline v1.2 failure — give the
+            // user the specific cause and remedy instead of a raw command error.
+            if (ex.Message.Contains("busy", StringComparison.OrdinalIgnoreCase))
+            {
+                errors.Add(
+                    $"PWM write rejected as busy: '{path}' — the fan appears to be in automatic mode and won't accept manual PWM writes. "
+                    + "Set Hardware__PwmEnablePath so the app can switch it to manual mode, then re-run '--detect' to confirm the paths.");
+            }
+            else
+            {
+                errors.Add($"PWM write failed for '{path}': {ex.Message}");
+            }
         }
     }
 }

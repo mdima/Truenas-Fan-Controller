@@ -14,3 +14,8 @@ appsettings.Development.json
 # OS
 Thumbs.db
 .DS_Store
+
+# Test coverage artifacts
+TestResults/
+**/TestResults/
+coveragereport/
