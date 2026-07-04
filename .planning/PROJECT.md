@@ -44,14 +44,17 @@ Fan speed can be reliably read and manually controlled from a web browser, preve
 - ✓ StartupStatus cleared on successful reconnect — v1.1
 - ✓ Test packages updated (bUnit 2.7.2, coverlet 8.0.1) — v1.1
 - ✓ 150 unit/bUnit tests, coverage 68% → 75%+ — v1.1
+- ✓ Manual mode set before startup PWM probe (fixes EBUSY crash-loop) — v1.2
+- ✓ Non-fatal hardware probe failures reported to dashboard — v1.2
+- ✓ Actionable EBUSY / automatic-mode error messaging — v1.2
+- ✓ Survive QNAP power cycles (reconnect re-asserts manual mode, re-validates hwmon) — v1.2
+- ✓ Half-open SSH detection via per-command timeout — v1.2
+- ✓ Sampling-degraded dashboard banner for repeated read failures — v1.2
+- ✓ Test coverage 92%, enforced ≥85% gate, 182 tests, xUnit v3 — v1.2
 
 ### Active
 
-- ☐ Enable manual mode before startup PWM probe (fixes EBUSY crash) — v1.2
-- ☐ Non-fatal hardware probe failures reported to dashboard — v1.2
-- ☐ Actionable EBUSY / automatic-mode error messaging — v1.2
-- ☐ Survive QNAP power cycles without crashing — v1.2
-- ☐ Test coverage raised to ≥85% — v1.2
+(No active milestone — run `/gsd-new-milestone` to start next version)
 
 ### Out of Scope
 
@@ -63,10 +66,12 @@ Fan speed can be reliably read and manually controlled from a web browser, preve
 
 ## Context
 
-Shipped v1.1 with ~3,000 LOC production + ~2,500 LOC tests (C#/Razor/CSS). Tech stack: .NET 10, Blazor Server, SSH.NET, SignalR.
+v1.2 complete: fixed the startup EBUSY crash-loop and made the app survive QNAP power
+cycles (reconnect re-asserts manual mode + re-validates hwmon). Tech stack: .NET 10,
+Blazor Server, SSH.NET 2025.1, SignalR.
 Published on Docker Hub as `michele73/truenas-fan-controller`.
 GitHub: https://github.com/mdima/Truenas-Fan-Controller
-150 tests (xUnit + bUnit). SSH resilience with automatic retry/resume.
+182 tests (xUnit v3 + bUnit), 92% line coverage with an enforced ≥85% gate.
 
 ## Key Decisions
 
@@ -79,6 +84,9 @@ GitHub: https://github.com/mdima/Truenas-Fan-Controller
 | Password auth (not key-based) | Simpler deployment for homelab | ✓ Good |
 | cmd: prefix for temp | midclt gives accurate CPU temp when sysfs doesn't match | ✓ Good |
 | Docker Hub deployment | No build required, single compose.yaml | ✓ Good |
+| Manual mode before PWM probe (v1.2) | hwmon rejects pwm writes with EBUSY in auto mode; ApplicationStarted hook runs after the probe | ✓ Fixed crash-loop |
+| Reconnect re-validates hardware (v1.2) | A host power cycle drops SSH and resets the fan to automatic | ✓ Survives power cycles |
+| xUnit v3 + enforced coverage gate (v1.2) | Modern test stack; prevent coverage regressions | ✓ 92% |
 
 ## Constraints
 
@@ -106,4 +114,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-07-04 — v1.2 milestone started*
+*Last updated: 2026-07-04 — v1.2 milestone complete, ready to release*
