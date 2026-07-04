@@ -35,7 +35,7 @@
 
 - [x] **Phase 9: Startup-Ordering Fix** - Enable manual mode before the startup PWM probe; non-fatal exception handling; actionable EBUSY messaging — completed 2026-07-04
 - [x] **Phase 10: Non-Fatal Probe Failures & Power-Cycle Survival** - Permanent reconnect re-validation, SSH command timeout, consecutive-failure dashboard state — completed 2026-07-04
-- [ ] **Phase 11: Test Coverage to ≥85%** - Coverage tooling reconciled, retry-loop/idempotency tests restored, per-file coverage floors enforced
+- [x] **Phase 11: Test Coverage to ≥85%** - Coverage tooling reconciled, retry-loop/idempotency tests restored, per-file coverage floors enforced — completed 2026-07-04 (92.1%)
 
 ## Phase Details
 
@@ -90,4 +90,4 @@
 | 8. Test Coverage | v1.1 | 2/2 | Complete | 2026-04-12 |
 | 9. Startup-Ordering Fix | v1.2 | 1/1 | Complete | 2026-07-04 |
 | 10. Non-Fatal Probe Failures & Power-Cycle Survival | v1.2 | 1/1 | Complete | 2026-07-04 |
-| 11. Test Coverage to ≥85% | v1.2 | 0/TBD | Not started | - |
+| 11. Test Coverage to ≥85% | v1.2 | 1/1 | Complete | 2026-07-04 |
