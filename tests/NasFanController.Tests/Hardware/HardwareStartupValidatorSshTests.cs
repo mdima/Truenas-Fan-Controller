@@ -355,4 +355,125 @@ public class HardwareStartupValidatorSshTests
         Assert.Contains("IO error", _startupStatus.ErrorDetail);
         Assert.Contains("does not exist", _startupStatus.ErrorDetail);
     }
+
+    // -----------------------------------------------------------------------
+    // v1.2 STARTUP-01/02/03 — manual mode before probe, non-fatal command
+    // failures, actionable EBUSY message
+    // -----------------------------------------------------------------------
+
+    private const string PwmEnablePath = "/sys/class/hwmon/hwmon0/pwm1_enable";
+
+    private HardwareStartupValidator CreateValidatorWithEnablePath()
+    {
+        var options = Options.Create(new HardwareOptions
+        {
+            TempInputPath = TempPath,
+            FanInputPath  = FanPath,
+            PwmPath       = PwmPath,
+            PwmEnablePath = PwmEnablePath,
+        });
+        return new HardwareStartupValidator(
+            options, _lifetime, _logger, _sysfs, _ssh, _sshOptions, _startupStatus);
+    }
+
+    [Fact] // STARTUP-01 / D2 — the headline ordering fix
+    public async Task StartAsync_SetsManualMode_BeforePwmProbeWrite()
+    {
+        var writeOrder = new List<string>();
+        _sysfs.WriteAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+              .Returns(ci => { writeOrder.Add(ci.ArgAt<string>(0)); return Task.CompletedTask; });
+
+        var sut = CreateValidatorWithEnablePath();
+        await sut.StartAsync(CancellationToken.None);
+
+        Assert.False(_startupStatus.HasError);
+        int enableIdx = writeOrder.IndexOf(PwmEnablePath);
+        int pwmIdx    = writeOrder.IndexOf(PwmPath);
+        Assert.True(enableIdx >= 0, "pwm_enable was never written to enable manual mode");
+        Assert.True(pwmIdx >= 0, "PWM probe write never happened");
+        Assert.True(enableIdx < pwmIdx,
+            $"manual-mode write (index {enableIdx}) must precede the PWM probe write (index {pwmIdx})");
+    }
+
+    [Fact] // STARTUP-01
+    public async Task StartAsync_WhenPwmEnableConfiguredAndExists_WritesManualMode()
+    {
+        var sut = CreateValidatorWithEnablePath();
+
+        await sut.StartAsync(CancellationToken.None);
+
+        await _sysfs.Received(1).WriteAsync(PwmEnablePath, "1", Arg.Any<CancellationToken>());
+        Assert.False(_startupStatus.HasError);
+    }
+
+    [Fact] // STARTUP-02 / STARTUP-03 / D1 — EBUSY is non-fatal and actionable
+    public async Task StartAsync_WhenPwmWriteRejectedAsBusy_ReportsActionableError_AndDoesNotThrow()
+    {
+        _sysfs.WriteAsync(PwmPath, Arg.Any<string>(), Arg.Any<CancellationToken>())
+              .ThrowsAsync(new InvalidOperationException(
+                  "SSH command failed (exit 1): printf '%s' '220' > /sys/class/hwmon/hwmon7/pwm1\n"
+                  + "zsh:printf:1: write error: device or resource busy"));
+        var sut = CreateValidator();
+
+        // Awaiting to normal completion (no throw) proves the failure is non-fatal —
+        // the .NET host is not crashed and Docker will not restart-loop the container.
+        await sut.StartAsync(CancellationToken.None);
+
+        Assert.True(_startupStatus.HasError);
+        Assert.Contains("automatic mode", _startupStatus.ErrorDetail);
+        Assert.Contains("Hardware__PwmEnablePath", _startupStatus.ErrorDetail);
+    }
+
+    [Fact] // STARTUP-02 — non-busy command failure on PWM write is still non-fatal, generic message
+    public async Task StartAsync_WhenPwmWriteThrowsNonBusyInvalidOperation_ReportsGenericError()
+    {
+        _sysfs.WriteAsync(PwmPath, Arg.Any<string>(), Arg.Any<CancellationToken>())
+              .ThrowsAsync(new InvalidOperationException("SSH command failed (exit 1): some other write error"));
+        var sut = CreateValidator();
+
+        await sut.StartAsync(CancellationToken.None);
+
+        Assert.True(_startupStatus.HasError);
+        Assert.Contains("PWM write failed for", _startupStatus.ErrorDetail);
+        Assert.DoesNotContain("automatic mode", _startupStatus.ErrorDetail);
+    }
+
+    [Fact] // STARTUP-02 — SSH command failure on a read path is non-fatal
+    public async Task StartAsync_WhenTempReadThrowsInvalidOperation_ReportsError_NonFatal()
+    {
+        _sysfs.ReadAsync(TempPath, Arg.Any<CancellationToken>())
+              .ThrowsAsync(new InvalidOperationException("SSH command failed (exit 1): cat /sys/.../temp1_input"));
+        var sut = CreateValidator();
+
+        await sut.StartAsync(CancellationToken.None);
+
+        Assert.True(_startupStatus.HasError);
+        Assert.Contains("Command failed reading", _startupStatus.ErrorDetail);
+    }
+
+    [Fact] // STARTUP-02 — PWM read command failure is non-fatal
+    public async Task StartAsync_WhenPwmReadThrowsInvalidOperation_ReportsError_NonFatal()
+    {
+        _sysfs.ReadAsync(PwmPath, Arg.Any<CancellationToken>())
+              .ThrowsAsync(new InvalidOperationException("SSH command failed (exit 1): cat /sys/.../pwm1"));
+        var sut = CreateValidator();
+
+        await sut.StartAsync(CancellationToken.None);
+
+        Assert.True(_startupStatus.HasError);
+        Assert.Contains("PWM read failed for", _startupStatus.ErrorDetail);
+    }
+
+    [Fact] // STARTUP-01 — a failed manual-mode write is reported, not thrown
+    public async Task StartAsync_WhenManualModeWriteFails_ReportsError_NonFatal()
+    {
+        _sysfs.WriteAsync(PwmEnablePath, "1", Arg.Any<CancellationToken>())
+              .ThrowsAsync(new InvalidOperationException("SSH command failed (exit 1): permission denied"));
+        var sut = CreateValidatorWithEnablePath();
+
+        await sut.StartAsync(CancellationToken.None);
+
+        Assert.True(_startupStatus.HasError);
+        Assert.Contains("Could not switch fan to manual mode", _startupStatus.ErrorDetail);
+    }
 }
