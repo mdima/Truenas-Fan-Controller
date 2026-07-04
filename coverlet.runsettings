@@ -13,7 +13,7 @@
         <Configuration>
           <Format>cobertura</Format>
           <ExcludeByAttribute>Obsolete,GeneratedCodeAttribute,CompilerGeneratedAttribute,ExcludeFromCodeCoverageAttribute</ExcludeByAttribute>
-          <Exclude>[NasFanController]Program,[NasFanController]NasFanController.Pages.ErrorModel,[NasFanController]AspNetCoreGeneratedDocument.*,[NasFanController]NasFanController.Infrastructure.RenciSshClientAdapter</Exclude>
+          <Exclude>[NasFanController]Program,[NasFanController]AspNetCoreGeneratedDocument.*,[NasFanController]NasFanController.Infrastructure.RenciSshClientAdapter</Exclude>
           <SkipAutoProps>true</SkipAutoProps>
         </Configuration>
       </DataCollector>

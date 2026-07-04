@@ -141,7 +141,6 @@ var app = builder.Build();
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Error");
     app.UseHsts();
 }
 
@@ -153,3 +152,10 @@ app.MapBlazorHub();
 app.MapFallbackToPage("/_Host");
 
 app.Run();
+
+// The top-level-statements entry point (composition root / DI wiring + the --detect CLI
+// glue) is not unit-testable. Marking the generated Program class ExcludeFromCodeCoverage
+// keeps it out of coverage reports for every tool (Visual Studio included), not just the
+// coverlet.runsettings filter.
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
+public partial class Program { }
