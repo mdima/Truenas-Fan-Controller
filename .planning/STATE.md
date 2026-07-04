@@ -2,8 +2,8 @@
 gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: Startup Reliability & Coverage
-status: in progress
-last_updated: "2026-07-04T07:00:00.000Z"
+status: Milestone complete — archived
+last_updated: "2026-07-04T09:30:00.000Z"
 last_activity: 2026-07-04
 progress:
   total_phases: 3
@@ -20,14 +20,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-04)
 
 **Core value:** Fan speed can be reliably read and manually controlled from a web browser
-**Current focus:** v1.2 phases complete — ready to release
+**Current focus:** v1.2 shipped & archived — next milestone not started
 
 ## Current Position
 
-Phase: 11 of 11 complete — all v1.2 phases done
-Plan: —
-Status: All phases complete (182 tests, 92.1% coverage); ready to ship v1.2
-Last activity: 2026-07-04 — Phase 11 (Test Coverage) complete, coverage 77.5% → 92.1%
+Milestone v1.2 Startup Reliability & Coverage complete and archived. 3 phases, 3 plans, 183 tests, 92.1% coverage. Both fixes (startup EBUSY, power-cycle survival) hardware-validated on the QNAP TS-469L.
+Milestone v1.1 shipped 2026-04-13. Milestone v1.0 shipped 2026-03-07.
+
+Next step: `/gsd-new-milestone` when ready for the next version.
 
 Progress: [██████████] 100%
 

@@ -234,7 +234,8 @@ The app is a Blazor Server application running in a Docker container on any mach
 - **Non-fatal hardware validation** — a failed hardware probe at startup is now reported in the dashboard instead of crashing the container into a Docker restart loop, with an actionable message when a PWM write is rejected because the fan is in automatic mode.
 - **Survives host power cycles** — when the TrueNAS host is powered off and back on, the app automatically reconnects, re-asserts manual fan mode, and re-validates hardware paths without needing a container restart. Half-open SSH connections are now detected via a per-command timeout.
 - **Sampling-degraded banner** — repeated hardware read failures while connected now surface a visible dashboard warning instead of failing silently.
-- **Test coverage raised to 92%** — 182 unit and bUnit tests with an enforced ≥85% line-coverage gate (`scripts/coverage.ps1`). Restored the SSH retry-loop and reconnect-idempotency tests, removed dead backoff code, and migrated the test stack to xUnit v3.
+- **Version shown in the title** — the dashboard header and browser tab now display the running version, e.g. "NAS Fan Controller (v1.2)".
+- **Test coverage raised to 92%** — 183 unit and bUnit tests with an enforced ≥85% line-coverage gate (`scripts/coverage.ps1`). Restored the SSH retry-loop and reconnect-idempotency tests, removed dead backoff code, and migrated the test stack to xUnit v3.
 
 ### v1.1 — Resilience & Test Coverage
 
