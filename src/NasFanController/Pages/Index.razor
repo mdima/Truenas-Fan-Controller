@@ -35,6 +35,13 @@ else if (_authFailed)
     </div>
 }
 
+@if (_samplingDegraded)
+{
+    <div class="sampling-degraded-banner">
+        Hardware readings are failing repeatedly — check the TrueNAS host and configured hwmon paths.
+    </div>
+}
+
 <div class="stats-grid">
     <!-- Card 1: CPU Temperature -->
     <div class="stat-card @DimClass">
@@ -135,6 +142,7 @@ else if (_authFailed)
     private bool _isReconnecting;
     private bool _reconnectedConfirmation;
     private bool _authFailed;
+    private bool _samplingDegraded;
     private Timer? _confirmationTimer;
 
     // Fan control state
@@ -149,6 +157,7 @@ else if (_authFailed)
     protected override async Task OnInitializedAsync()
     {
         Notifications.OnReading += OnReadingReceived;
+        Notifications.OnSamplingHealthChanged += OnSamplingHealthChanged;
         SshManager.ConnectionStateChanged += OnConnectionStateChanged;
         _confirmationTimer = new Timer(_ =>
         {
@@ -203,6 +212,16 @@ else if (_authFailed)
             _tempData = snapshot.Select(r => r.CpuTempCelsius).ToArray();
             _cpuData = snapshot.Select(r => r.CpuUsagePercent).ToArray();
             _rpmData = snapshot.Select(r => (double)r.FanRpm).ToArray();
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException) { }
+    }
+
+    private async void OnSamplingHealthChanged(bool degraded)
+    {
+        try
+        {
+            _samplingDegraded = degraded;
             await InvokeAsync(StateHasChanged);
         }
         catch (ObjectDisposedException) { }
@@ -280,6 +299,7 @@ else if (_authFailed)
     public void Dispose()
     {
         Notifications.OnReading -= OnReadingReceived;
+        Notifications.OnSamplingHealthChanged -= OnSamplingHealthChanged;
         SshManager.ConnectionStateChanged -= OnConnectionStateChanged;
         _confirmationTimer?.Dispose();
         _debounceCts?.Cancel();

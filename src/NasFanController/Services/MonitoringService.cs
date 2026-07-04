@@ -24,6 +24,12 @@ public class MonitoringService : BackgroundService
     private double _prevIdle;
     private double _prevTotal;
 
+    // RES-09: consecutive-failure tracking so repeated sampling faults (while SSH is up)
+    // surface a distinct dashboard state instead of being silently swallowed.
+    private const int SamplingFailureThreshold = 3;
+    private int _consecutiveFailures;
+    private bool _samplingDegraded;
+
     public MonitoringService(
         ISysfsReader sysfs,
         ISshConnectionManager connectionManager,
@@ -71,6 +77,9 @@ public class MonitoringService : BackgroundService
         if (!_connectionManager.IsConnected)
         {
             _logger.LogDebug("SSH disconnected — skipping monitoring sample");
+            // The reconnect banner already covers disconnects; drop any sampling-degraded
+            // state so the two states don't both show, and don't count skips as failures.
+            ResetSamplingHealth();
             return;
         }
 
@@ -103,10 +112,37 @@ public class MonitoringService : BackgroundService
 
             _logger.LogDebug("Sample: temp={Temp}°C cpu={Cpu}% fan={Fan}rpm pwm={Pwm}",
                 tempCelsius, cpuUsage, fanRpm, pwmValue);
+
+            // Successful sample — clear any prior degraded state.
+            ResetSamplingHealth();
         }
         catch (Exception ex)
         {
+            _consecutiveFailures++;
             _logger.LogWarning("Failed to sample hardware: {Message}", ex.Message);
+
+            if (_consecutiveFailures >= SamplingFailureThreshold && !_samplingDegraded)
+            {
+                _samplingDegraded = true;
+                _logger.LogError(
+                    "Hardware sampling has failed {Count} times in a row while SSH is connected — surfacing degraded state",
+                    _consecutiveFailures);
+                _notification.NotifySamplingHealth(true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Resets the consecutive-failure counter and, if a degraded state was previously
+    /// surfaced, notifies the dashboard that sampling has recovered.
+    /// </summary>
+    private void ResetSamplingHealth()
+    {
+        _consecutiveFailures = 0;
+        if (_samplingDegraded)
+        {
+            _samplingDegraded = false;
+            _notification.NotifySamplingHealth(false);
         }
     }
 

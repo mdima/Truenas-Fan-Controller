@@ -15,6 +15,13 @@ public interface ISshClientAdapter : IDisposable
     /// <summary>Sets the keep-alive interval. Must be called before <see cref="Connect"/>.</summary>
     void SetKeepAliveInterval(TimeSpan interval);
 
+    /// <summary>
+    /// Sets the per-command timeout applied to every subsequent <see cref="RunCommand"/>.
+    /// A command that exceeds it throws so a half-open connection is detected instead of
+    /// blocking the caller indefinitely.
+    /// </summary>
+    void SetCommandTimeout(TimeSpan timeout);
+
     /// <summary>Opens the SSH connection (blocking).</summary>
     void Connect();
 

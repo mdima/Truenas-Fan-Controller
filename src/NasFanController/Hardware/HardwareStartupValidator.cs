@@ -60,6 +60,12 @@ public class HardwareStartupValidator : IHostedService
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        // Subscribe once, permanently: every reconnect must re-assert manual mode and
+        // re-validate hardware. A QNAP power cycle drops SSH mid-run and the fan returns
+        // in automatic mode (often with renumbered hwmon paths); without this the app
+        // would keep running but silently lose manual fan control until a restart.
+        _ssh.ConnectionStateChanged += OnSshConnectionStateChanged;
+
         // --- Step 1: Check SSH connectivity FIRST ---
         try
         {
@@ -78,7 +84,6 @@ public class HardwareStartupValidator : IHostedService
             _logger.LogError(sex, "SSH SocketException — starting retry loop");
             _startupStatus.SetError("SSH Connection Failed", msg);
 
-            _ssh.ConnectionStateChanged += OnSshConnectionStateChanged;
             _ = _ssh.BeginRetryLoopAsync(_lifetime.ApplicationStopping);
             return;
         }
@@ -90,16 +95,24 @@ public class HardwareStartupValidator : IHostedService
             _logger.LogError(ex, "SSH connection error — starting retry loop");
             _startupStatus.SetError("SSH Connection Error", msg);
 
-            _ssh.ConnectionStateChanged += OnSshConnectionStateChanged;
             _ = _ssh.BeginRetryLoopAsync(_lifetime.ApplicationStopping);
             return;
         }
 
-        // --- Step 2: Ensure manual mode, then probe remote sysfs paths ---
-        //
-        // Wrapped in a catch-all backstop: an IHostedService.StartAsync that lets an
-        // exception escape fails host startup, and Docker restarts the container into
-        // the same failure (a crash loop). Every fault here is recorded, not thrown.
+        // --- Step 2: Ensure manual mode + probe hardware (also re-run on every reconnect) ---
+        await EnsureHardwareReadyAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Ensures the fan is in manual mode and all configured sysfs paths are valid, then
+    /// records the outcome to <see cref="StartupStatus"/>. Runs at cold start and again on
+    /// every SSH reconnect (a host power cycle drops SSH mid-run and the fan returns in
+    /// automatic mode, often with renumbered hwmon paths). Never throws — an
+    /// IHostedService.StartAsync that lets an exception escape would fail host startup and
+    /// send Docker into a restart loop.
+    /// </summary>
+    internal async Task EnsureHardwareReadyAsync(CancellationToken ct)
+    {
         var errors = new List<string>();
 
         try
@@ -108,25 +121,25 @@ public class HardwareStartupValidator : IHostedService
                 _options.TempInputPath,
                 $"TEMP: path '{_options.TempInputPath}' does not exist or is unreadable — check the Hardware__TempInputPath env var",
                 errors,
-                cancellationToken);
+                ct);
 
             await ProbeReadablePath(
                 _options.FanInputPath,
                 $"FAN: path '{_options.FanInputPath}' does not exist or is unreadable — check the Hardware__FanInputPath env var",
                 errors,
-                cancellationToken);
+                ct);
 
             // Switch to manual mode BEFORE probing the PWM write path. hwmon drivers
             // reject writes to pwmN with EBUSY while the channel is under automatic
             // control, so the write-access probe below only succeeds once pwm_enable=1.
-            await EnsureManualMode(errors, cancellationToken);
+            await EnsureManualMode(errors, ct);
 
-            await ProbePwmPath(_options.PwmPath, errors, cancellationToken);
+            await ProbePwmPath(_options.PwmPath, errors, ct);
         }
         catch (Exception ex)
         {
             // Backstop — the probe helpers catch their own faults, but this guarantees
-            // StartAsync never throws no matter what a future change introduces.
+            // no exception ever escapes (StartAsync or the reconnect handler).
             _logger.LogError(ex, "Unexpected error during hardware validation — reported, not fatal");
             errors.Add($"Unexpected hardware validation error ({ex.GetType().Name}): {ex.Message}");
         }
@@ -139,10 +152,13 @@ public class HardwareStartupValidator : IHostedService
             foreach (var error in errors)
                 _logger.LogError("  {Error}", error);
             _startupStatus.SetError("Hardware Validation Failed", detail);
-            return;
         }
-
-        _logger.LogInformation("Hardware validation passed — all configured paths verified");
+        else
+        {
+            // Clears any error from a prior failed attempt (e.g. before a reconnect).
+            _startupStatus.ClearError();
+            _logger.LogInformation("Hardware validation passed — all configured paths verified");
+        }
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
@@ -150,12 +166,16 @@ public class HardwareStartupValidator : IHostedService
 
     private void OnSshConnectionStateChanged(object? sender, bool connected)
     {
-        if (connected)
-        {
-            _startupStatus.ClearError();
-            _ssh.ConnectionStateChanged -= OnSshConnectionStateChanged;
-            _logger.LogInformation("SSH reconnected — startup error cleared");
-        }
+        // Disconnects are handled by the SSH retry loop + the dashboard reconnect banner.
+        if (!connected)
+            return;
+
+        // On every reconnect, re-assert manual mode and re-validate hardware. Fire-and-
+        // forget: EnsureHardwareReadyAsync never throws; it stops on app shutdown. The
+        // subscription is permanent (not removed after first use) so repeated power
+        // cycles keep recovering.
+        _logger.LogInformation("SSH reconnected — re-asserting manual mode and re-validating hardware");
+        _ = EnsureHardwareReadyAsync(_lifetime.ApplicationStopping);
     }
 
     // -------------------------------------------------------------------------

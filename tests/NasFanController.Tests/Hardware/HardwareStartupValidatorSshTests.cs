@@ -476,4 +476,52 @@ public class HardwareStartupValidatorSshTests
         Assert.True(_startupStatus.HasError);
         Assert.Contains("Could not switch fan to manual mode", _startupStatus.ErrorDetail);
     }
+
+    // -----------------------------------------------------------------------
+    // v1.2 RES-07 — reconnect re-asserts manual mode and re-validates hardware
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public async Task OnReconnect_ReAssertsManualMode_AndClearsError()
+    {
+        var sut = CreateValidatorWithEnablePath();
+        await sut.StartAsync(CancellationToken.None);
+        await _sysfs.Received(1).WriteAsync(PwmEnablePath, "1", Arg.Any<CancellationToken>());
+
+        // Simulate an SSH reconnect after a QNAP power cycle
+        _ssh.ConnectionStateChanged += Raise.Event<EventHandler<bool>>(_ssh, true);
+
+        // Manual mode is re-asserted (now twice) and hardware re-validated cleanly
+        await _sysfs.Received(2).WriteAsync(PwmEnablePath, "1", Arg.Any<CancellationToken>());
+        Assert.False(_startupStatus.HasError);
+    }
+
+    [Fact]
+    public async Task OnReconnect_WhenHwmonPathNowMissing_ReportsError_NonFatal()
+    {
+        var sut = CreateValidator();
+        await sut.StartAsync(CancellationToken.None);
+        Assert.False(_startupStatus.HasError);
+
+        // After the power cycle the PWM path no longer exists (hwmon renumbered)
+        _sysfs.Exists(PwmPath).Returns(false);
+        _ssh.ConnectionStateChanged += Raise.Event<EventHandler<bool>>(_ssh, true);
+
+        Assert.True(_startupStatus.HasError);
+        Assert.Contains("does not exist", _startupStatus.ErrorDetail);
+    }
+
+    [Fact]
+    public async Task OnReconnect_DisconnectEvent_DoesNotReprobe()
+    {
+        var sut = CreateValidator();
+        await sut.StartAsync(CancellationToken.None);
+        _sysfs.ClearReceivedCalls();
+
+        // A disconnect (false) is handled by the retry loop/banner — the validator must
+        // not re-probe on it.
+        _ssh.ConnectionStateChanged += Raise.Event<EventHandler<bool>>(_ssh, false);
+
+        _sysfs.DidNotReceive().Exists(Arg.Any<string>());
+    }
 }

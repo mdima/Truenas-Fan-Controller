@@ -203,6 +203,86 @@ public class MonitoringServiceTests
     }
 
     // -----------------------------------------------------------------------
+    // RES-09 — repeated failures surface a distinct dashboard state
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public async Task SampleAsync_AfterThreeConsecutiveFailures_NotifiesDegradedOnce()
+    {
+        bool? lastHealth = null;
+        int notifications = 0;
+        _notification.OnSamplingHealthChanged += d => { lastHealth = d; notifications++; };
+
+        _sysfs.ReadAsync(TempPath, Arg.Any<CancellationToken>())
+              .ThrowsAsync(new IOException("read error"));
+        var sut = CreateService();
+
+        await sut.SampleAsync(CancellationToken.None);
+        await sut.SampleAsync(CancellationToken.None);
+        Assert.Null(lastHealth); // below threshold — not yet surfaced
+
+        await sut.SampleAsync(CancellationToken.None);
+
+        Assert.True(lastHealth);
+        Assert.Equal(1, notifications); // fired once, not on every subsequent failure
+    }
+
+    [Fact]
+    public async Task SampleAsync_SingleFailure_DoesNotNotifyDegraded()
+    {
+        bool notified = false;
+        _notification.OnSamplingHealthChanged += _ => notified = true;
+
+        _sysfs.ReadAsync(TempPath, Arg.Any<CancellationToken>())
+              .ThrowsAsync(new IOException("read error"));
+        var sut = CreateService();
+
+        await sut.SampleAsync(CancellationToken.None);
+
+        Assert.False(notified);
+    }
+
+    [Fact]
+    public async Task SampleAsync_RecoversAfterDegraded_NotifiesHealthy()
+    {
+        var events = new List<bool>();
+        _notification.OnSamplingHealthChanged += events.Add;
+
+        _sysfs.ReadAsync(TempPath, Arg.Any<CancellationToken>())
+              .ThrowsAsync(new IOException("read error"));
+        var sut = CreateService();
+        await sut.SampleAsync(CancellationToken.None);
+        await sut.SampleAsync(CancellationToken.None);
+        await sut.SampleAsync(CancellationToken.None); // degraded surfaced
+
+        // Recovery — the temp read succeeds again
+        _sysfs.ReadAsync(TempPath, Arg.Any<CancellationToken>()).Returns("45000\n");
+        await sut.SampleAsync(CancellationToken.None);
+
+        Assert.Equal(new[] { true, false }, events);
+    }
+
+    [Fact]
+    public async Task SampleAsync_WhenDisconnected_ClearsDegradedState()
+    {
+        var events = new List<bool>();
+        _notification.OnSamplingHealthChanged += events.Add;
+
+        _sysfs.ReadAsync(TempPath, Arg.Any<CancellationToken>())
+              .ThrowsAsync(new IOException("read error"));
+        var sut = CreateService();
+        await sut.SampleAsync(CancellationToken.None);
+        await sut.SampleAsync(CancellationToken.None);
+        await sut.SampleAsync(CancellationToken.None); // degraded surfaced
+
+        // SSH drops — the reconnect banner takes over; degraded state is cleared
+        _connectionManager.IsConnected.Returns(false);
+        await sut.SampleAsync(CancellationToken.None);
+
+        Assert.Equal(new[] { true, false }, events);
+    }
+
+    // -----------------------------------------------------------------------
     // CPU usage delta (using real implementation / first-read returns 0.0)
     // -----------------------------------------------------------------------
 

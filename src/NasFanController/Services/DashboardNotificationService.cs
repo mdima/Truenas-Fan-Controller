@@ -15,8 +15,21 @@ public sealed class DashboardNotificationService
     public event Action<SystemReading>? OnReading;
 
     /// <summary>
+    /// Raised when sampling health changes: true = readings are failing repeatedly while
+    /// the SSH connection is up (degraded); false = readings recovered / healthy.
+    /// Lets the dashboard surface a distinct banner instead of silently swallowing faults.
+    /// </summary>
+    public event Action<bool>? OnSamplingHealthChanged;
+
+    /// <summary>
     /// Dispatches the reading to all subscribed Blazor components.
     /// Safe to call with no subscribers.
     /// </summary>
     public void NotifyReading(SystemReading reading) => OnReading?.Invoke(reading);
+
+    /// <summary>
+    /// Signals a change in sampling health to subscribed components.
+    /// Safe to call with no subscribers.
+    /// </summary>
+    public void NotifySamplingHealth(bool degraded) => OnSamplingHealthChanged?.Invoke(degraded);
 }

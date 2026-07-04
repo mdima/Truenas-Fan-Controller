@@ -10,6 +10,18 @@
     max-width: 600px;
 }
 
+.sampling-degraded-banner {
+    background: rgba(255, 169, 77, 0.15);
+    border: 1px solid #ffa94d;
+    color: #ffa94d;
+    border-radius: 8px;
+    padding: 0.9rem 1.5rem;
+    margin: 1rem auto;
+    max-width: 600px;
+    text-align: center;
+    font-weight: 500;
+}
+
 .error-title {
     color: #ff6b6b;
     font-size: 1.1rem;
